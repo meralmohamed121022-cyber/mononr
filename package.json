@@ -1,0 +1,9 @@
+{
+  "name": "monowasfaty-refill-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MonoWasfaty Refill System (MWRS) with Web Push Background Alarms",
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
+}

@@ -12,6 +12,7 @@
     <link rel="icon" type="image/png" sizes="512x512" href="favicon.png">
     <link rel="shortcut icon" href="favicon.ico">
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+    <link rel="manifest" href="manifest.json">
 
     <!-- Meta Tags & Open Graph for WhatsApp, Telegram, and Social Sharing -->
     <meta name="description" content="MONO - نظام وصفتي وإدارة الصيدلية الذكي: متابعة مواعيد إعادة الصرف (Refill)، طابور الصرف وطباعة الملصقات الحرارية">
@@ -4681,8 +4682,14 @@
                     </div>
                 </div>
 
-                <!-- 3. زر تسجيل الخروج -->
-                <div>
+                <!-- 3. أدوات إشعارات الخلفية وزر تسجيل الخروج -->
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <button id="btnToggleNotifications" onclick="requestBackgroundNotifications()"
+                        title="تفعيل منبه وإشعارات الخلفية ونظام الويندوز على جهاز الـ POS"
+                        style="background: rgba(255,255,255,0.18); color: white; border: 1px solid rgba(255,255,255,0.35); border-radius: 12px; padding: 9px 15px; font-size: 13px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 7px; backdrop-filter: blur(5px); transition: all 0.3s ease; box-shadow: 0 2px 8px rgba(0,0,0,0.15);">
+                        <span id="notifStatusIcon">🔔</span>
+                        <span id="notifStatusText">إشعارات الخلفية</span>
+                    </button>
                     <button class="logout-btn" onclick="handleLogout()"
                         style="position: static; transform: none; background: rgba(255,255,255,0.18); color: white; border: 1px solid rgba(255,255,255,0.35); border-radius: 12px; padding: 9px 18px; font-size: 13px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 8px; backdrop-filter: blur(5px); transition: all 0.3s ease; box-shadow: 0 2px 8px rgba(0,0,0,0.15);">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
@@ -6080,6 +6087,7 @@
                 if (typeof switchTab === 'function') switchTab('patients');
                 if (typeof filterPatients === 'function') filterPatients('today');
                 if (typeof initAppRouting === 'function') initAppRouting();
+                if (typeof updateNotificationButtonUI === 'function') updateNotificationButtonUI();
             } catch (e) {}
 
         } catch (error) {
@@ -6459,6 +6467,7 @@
                 if (typeof switchTab === 'function') switchTab('patients');
                 if (typeof filterPatients === 'function') filterPatients('today');
                 if (typeof initAppRouting === 'function') initAppRouting();
+                if (typeof updateNotificationButtonUI === 'function') updateNotificationButtonUI();
             } catch (e) {}
 
             // منع وحذف أي تعبئة تلقائية قد يضعها المتصفح في مربع البحث (مثل كود الصيدلية 66)
@@ -15324,6 +15333,16 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     }
     // 3. المحرك الخلفي مع منطق الـ 3 مرات
     function initReminderWatcher() {
+        // حماية من إغلاق التبويب بالخطأ طالما يوجد منبهات نشطة في الصيدلية
+        window.addEventListener('beforeunload', (e) => {
+            const hasActiveAlarms = Array.isArray(patients) && patients.some(p => p.sensor_reminder);
+            if (hasActiveAlarms || window.currentlyRingingId) {
+                e.preventDefault();
+                e.returnValue = 'يوجد منبهات نشطة للمرضى! إغلاق الموقع سيوقف رنين المنبه على هذا الجهاز.';
+                return e.returnValue;
+            }
+        });
+
         const blob = new Blob([`setInterval(() => { self.postMessage('tick'); }, 1000);`], { type: 'text/javascript' });
         const worker = new Worker(URL.createObjectURL(blob));
 
@@ -15350,6 +15369,9 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         displayPatients();
         alertAudio.currentTime = 0;
         alertAudio.play().catch(() => { });
+
+        // إطلاق إشعار ويندوز والخلفية فوراً عبر Service Worker
+        triggerSystemBackgroundNotification(patient);
 
         showModal(
             '<span style="color: #d63031; font-weight: 900;">🚨 SENSOR TIME ALERT</span>',
@@ -16103,6 +16125,169 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         }
     }
     window.deleteReminder = deleteReminder;
+
+    // ========================================================
+    // 🔔 Service Worker & Web Push Notifications Management
+    // ========================================================
+    const MWRS_VAPID_PUBLIC_KEY = 'BFI7jCWgRmdTrMoVOGbg_ehjIvzSBVYxUmPMvJX9rOaHVuGwQ7g_xjBDrA96B2JZwL2sAlZ2cSsWrEE9zSp3nNQ';
+
+    function urlBase64ToUint8Array(base64String) {
+        const padding = '='.repeat((4 - base64String.length % 4) % 4);
+        const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+        const rawData = window.atob(base64);
+        const outputArray = new Uint8Array(rawData.length);
+        for (let i = 0; i < rawData.length; ++i) {
+            outputArray[i] = rawData.charCodeAt(i);
+        }
+        return outputArray;
+    }
+
+    async function subscribeBrowserToWebPush() {
+        try {
+            if (!('serviceWorker' in navigator) || !('PushManager' in window)) return false;
+            if (Notification.permission !== 'granted') return false;
+            const user = window.currentUser || currentUser;
+            const pharmacyCode = user && user.pharmacy_code;
+            if (!pharmacyCode || typeof supabaseClient === 'undefined') return false;
+
+            const reg = await navigator.serviceWorker.ready;
+            let subscription = await reg.pushManager.getSubscription();
+            if (!subscription) {
+                subscription = await reg.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: urlBase64ToUint8Array(MWRS_VAPID_PUBLIC_KEY)
+                });
+            }
+
+            const subJson = subscription.toJSON();
+            if (!subJson || !subJson.endpoint || !subJson.keys) return false;
+
+            const { error } = await supabaseClient
+                .from('push_subscriptions')
+                .upsert({
+                    pharmacy_code: pharmacyCode,
+                    endpoint: subJson.endpoint,
+                    p256dh: subJson.keys.p256dh,
+                    auth: subJson.keys.auth,
+                    user_agent: navigator.userAgent.slice(0, 200),
+                    updated_at: new Date().toISOString()
+                }, { onConflict: 'endpoint' });
+
+            if (error) {
+                console.warn('Web Push DB sync note:', error.message);
+                return false;
+            }
+            console.log('✅ Web Push subscription synced for pharmacy:', pharmacyCode);
+            return true;
+        } catch (err) {
+            console.warn('Web Push subscription error:', err);
+            return false;
+        }
+    }
+    window.subscribeBrowserToWebPush = subscribeBrowserToWebPush;
+
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('./sw.js').then((reg) => {
+                console.log('✅ MWRS ServiceWorker Registered:', reg.scope);
+                if (typeof updateNotificationButtonUI === 'function') {
+                    updateNotificationButtonUI();
+                }
+                if (Notification.permission === 'granted') {
+                    setTimeout(() => subscribeBrowserToWebPush(), 1500);
+                }
+            }).catch((err) => {
+                console.warn('ServiceWorker registration error:', err);
+            });
+        });
+    }
+
+    function updateNotificationButtonUI() {
+        const btnText = document.getElementById('notifStatusText');
+        const btnIcon = document.getElementById('notifStatusIcon');
+        if (!btnText) return;
+        if (!('Notification' in window)) {
+            if (btnIcon) btnIcon.textContent = '⚠️';
+            btnText.textContent = 'غير مدعوم';
+            return;
+        }
+        if (Notification.permission === 'granted') {
+            if (btnIcon) btnIcon.textContent = '🟢';
+            btnText.textContent = 'إشعارات الخلفية مفعلة';
+        } else if (Notification.permission === 'denied') {
+            if (btnIcon) btnIcon.textContent = '🔴';
+            btnText.textContent = 'الإشعارات محظورة';
+        } else {
+            if (btnIcon) btnIcon.textContent = '🔔';
+            btnText.textContent = 'تفعيل إشعارات الخلفية';
+        }
+    }
+    window.updateNotificationButtonUI = updateNotificationButtonUI;
+
+    async function requestBackgroundNotifications() {
+        if (!('Notification' in window)) {
+            showToast('❌ المتصفح لا يدعم نظام إشعارات الخلفية');
+            return;
+        }
+        try {
+            const perm = await Notification.requestPermission();
+            updateNotificationButtonUI();
+            if (perm === 'granted') {
+                await subscribeBrowserToWebPush();
+                showToast('✅ تم تفعيل إشعارات الويندوز والخلفية بنجاح!');
+                triggerSystemBackgroundNotification({
+                    nationalId: 'تجربة إشعار POS',
+                    retry_count: 0
+                }, true);
+            } else if (perm === 'denied') {
+                showToast('⚠️ تم حظر الإشعارات. يرجى السماح بها من قفل المتصفح 🔒 أعلى الشاشة');
+            }
+        } catch (e) {
+            console.error('Request permission error:', e);
+        }
+    }
+    window.requestBackgroundNotifications = requestBackgroundNotifications;
+
+    function triggerSystemBackgroundNotification(patient, isTest = false) {
+        if (!('Notification' in window) || Notification.permission !== 'granted') return;
+        const title = isTest 
+            ? '🔔 تم تفعيل إشعارات المتصفح والـ POS بنجاح (MWRS)' 
+            : `🚨 منبه مستحق: مريض رقم (${patient.nationalId || ''})`;
+        const body = isTest 
+            ? 'ستظهر لك إشعارات المنبه على شاشة الويندوز حتى لو تم إغلاق تبويب الموقع أو العمل على برامج أخرى.' 
+            : `المريض رقم (${patient.nationalId || ''}) مستحق للفحص الآن في نظام وصفتي. اضغط هنا لفتح الملف فوراً.`;
+        const targetUrl = `./?tab=patients&filter=today${patient.nationalId ? '&search=' + encodeURIComponent(patient.nationalId) : ''}`;
+        const now = new Date();
+        const currentTimeStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        const tag = isTest ? 'mwrs-test' : `alarm-${patient.id}-${currentTimeStr}`;
+
+        if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+            navigator.serviceWorker.controller.postMessage({
+                type: 'TRIGGER_NOTIFICATION',
+                payload: {
+                    title: title,
+                    body: body,
+                    url: targetUrl,
+                    tag: tag,
+                    patientId: patient.id || null
+                }
+            });
+        } else {
+            try {
+                new Notification(title, {
+                    body: body,
+                    icon: 'favicon.png',
+                    badge: 'favicon.png',
+                    tag: tag,
+                    requireInteraction: true,
+                    data: { url: targetUrl }
+                });
+            } catch (e) {
+                console.warn('Direct notification error:', e);
+            }
+        }
+    }
+    window.triggerSystemBackgroundNotification = triggerSystemBackgroundNotification;
 </script>
 
 <!-- Anti-Debug Protection -->
