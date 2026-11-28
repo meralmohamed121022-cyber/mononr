@@ -1,0 +1,23 @@
+{
+  "name": "MonoWasfaty Refill System (MWRS)",
+  "short_name": "MWRS",
+  "description": "Smart Pharmacy Refill Management System",
+  "start_url": "./?tab=patients&filter=today",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d1b2a",
+  "theme_color": "#0d47a1",
+  "icons": [
+    {
+      "src": "favicon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}
