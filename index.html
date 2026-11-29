@@ -15491,9 +15491,31 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     }
 
     // 4. تشغيل التنبيه
+    let _titleFlashTimer = null;
+    const _originalDocTitle = document.title;
+
+    function startTitleFlash(patient) {
+        stopTitleFlash();
+        let toggle = false;
+        _titleFlashTimer = setInterval(() => {
+            toggle = !toggle;
+            document.title = toggle ? `🚨 منبه: ${patient.nationalId || 'مريض مستحق'} 🚨` : '🔔 SENSOR TIME ALERT!';
+        }, 800);
+    }
+
+    function stopTitleFlash() {
+        if (_titleFlashTimer) {
+            clearInterval(_titleFlashTimer);
+            _titleFlashTimer = null;
+        }
+        document.title = _originalDocTitle;
+    }
+
     function playSensorAlert(patient) {
         window.currentlyRingingId = patient.id;
         displayPatients();
+        startTitleFlash(patient);
+
         alertAudio.currentTime = 0;
         alertAudio.play().catch(() => {
             startFallbackSiren();
@@ -15521,6 +15543,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         alertAudio.pause();
         alertAudio.currentTime = 0;
         stopFallbackSiren();
+        stopTitleFlash();
         window.currentlyRingingId = null;
         window.alarmStartTime = null;
         displayPatients();
@@ -16355,6 +16378,17 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     window.updateNotificationButtonUI = updateNotificationButtonUI;
 
     async function requestBackgroundNotifications() {
+        // فك قفل الصوت فوراً عند ضغطة المستخدم وتشغيل نغمة اختبار قصيرة
+        unlockAudioOnInteraction();
+        try {
+            const p = alertAudio.play();
+            if (p && p.then) {
+                p.then(() => {
+                    setTimeout(() => { alertAudio.pause(); alertAudio.currentTime = 0; }, 700);
+                }).catch(() => {});
+            }
+        } catch (e) {}
+
         if (!('Notification' in window)) {
             showToast('❌ المتصفح لا يدعم نظام إشعارات الخلفية');
             return;
@@ -16364,7 +16398,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             updateNotificationButtonUI();
             if (perm === 'granted') {
                 await subscribeBrowserToWebPush();
-                showToast('✅ تم تفعيل إشعارات الويندوز والخلفية بنجاح!');
+                showToast('✅ تم تفعيل إشعارات الويندوز والصوت على هذا الجهاز بنجاح!');
                 triggerSystemBackgroundNotification({
                     nationalId: 'تجربة إشعار POS',
                     retry_count: 0
