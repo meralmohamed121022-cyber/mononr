@@ -15162,6 +15162,59 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     const alertAudio = new Audio('https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3');
     alertAudio.loop = true;
 
+    // محرك صوت احتياطي مدمج (Web Audio API) يعمل بدون إنترنت أو لو حظر الفايروول رابط الصوت الخارجي
+    let _fallbackAudioCtx = null;
+    let _fallbackSirenTimer = null;
+
+    function unlockAudioOnInteraction() {
+        try {
+            if (!_fallbackAudioCtx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) _fallbackAudioCtx = new AudioCtx();
+            }
+            if (_fallbackAudioCtx && _fallbackAudioCtx.state === 'suspended') {
+                _fallbackAudioCtx.resume().catch(() => {});
+            }
+        } catch (e) {}
+    }
+    ['pointerdown', 'keydown', 'touchstart'].forEach(evt => {
+        document.addEventListener(evt, unlockAudioOnInteraction, { once: true, passive: true });
+    });
+
+    function startFallbackSiren() {
+        stopFallbackSiren();
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            if (!_fallbackAudioCtx) _fallbackAudioCtx = new AudioCtx();
+            if (_fallbackAudioCtx.state === 'suspended') _fallbackAudioCtx.resume().catch(() => {});
+
+            const playBeep = () => {
+                if (!_fallbackAudioCtx) return;
+                const osc = _fallbackAudioCtx.createOscillator();
+                const gain = _fallbackAudioCtx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(880, _fallbackAudioCtx.currentTime);
+                osc.frequency.setValueAtTime(1100, _fallbackAudioCtx.currentTime + 0.15);
+                gain.gain.setValueAtTime(0.35, _fallbackAudioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, _fallbackAudioCtx.currentTime + 0.35);
+                osc.connect(gain);
+                gain.connect(_fallbackAudioCtx.destination);
+                osc.start();
+                osc.stop(_fallbackAudioCtx.currentTime + 0.36);
+            };
+            playBeep();
+            _fallbackSirenTimer = setInterval(playBeep, 900);
+        } catch (e) {}
+    }
+
+    function stopFallbackSiren() {
+        if (_fallbackSirenTimer) {
+            clearInterval(_fallbackSirenTimer);
+            _fallbackSirenTimer = null;
+        }
+    }
+
     // 1. نظام الإشعارات الجانبية المستمرة
     function addPersistentNotification(patient) {
         const container = document.getElementById('notification-sidebar') || createSidebarContainer();
@@ -15331,7 +15384,42 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         // تفعيل قناة البث المباشر بين الأجهزة
         initRemoteAlarmBroadcastChannel();
     }
-    // 3. المحرك الخلفي مع منطق الـ 3 مرات
+    // 3. المحرك الخلفي المزدوج للمنبه (Worker + Fallback Timer + DB Sync)
+    window._rungAlarmKeys = window._rungAlarmKeys || {};
+
+    async function syncActiveAlarmsFromDB() {
+        try {
+            const user = window.currentUser || currentUser;
+            if (!user || !user.id || typeof supabaseClient === 'undefined' || !Array.isArray(patients)) return;
+            const { data, error } = await supabaseClient
+                .from('patients')
+                .select('id, sensor_reminder')
+                .eq('pharmacy_id', user.id)
+                .not('sensor_reminder', 'is', null);
+            if (error || !Array.isArray(data)) return;
+
+            const activeMap = new Map(data.map(row => [String(row.id), row.sensor_reminder]));
+            let changed = false;
+            patients.forEach(p => {
+                const serverRem = activeMap.get(String(p.id)) || null;
+                if ((p.sensor_reminder || null) !== serverRem) {
+                    p.sensor_reminder = serverRem;
+                    changed = true;
+                    // لو كان يرن على هذا الجهاز وتم مسحه/تأجيله من جهاز آخر -> أوقفه فوراً
+                    if (window.currentlyRingingId && String(window.currentlyRingingId) === String(p.id)) {
+                        const now = new Date();
+                        const nowStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+                        if (!serverRem || String(serverRem).slice(0, 16) !== nowStr) {
+                            stopAlarmSound();
+                            closeModal();
+                        }
+                    }
+                }
+            });
+            if (changed && typeof displayPatients === 'function') displayPatients();
+        } catch (e) {}
+    }
+
     function initReminderWatcher() {
         // حماية من إغلاق التبويب بالخطأ طالما يوجد منبهات نشطة في الصيدلية
         window.addEventListener('beforeunload', (e) => {
@@ -15343,24 +15431,63 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             }
         });
 
-        const blob = new Blob([`setInterval(() => { self.postMessage('tick'); }, 1000);`], { type: 'text/javascript' });
-        const worker = new Worker(URL.createObjectURL(blob));
-
-        worker.onmessage = () => {
+        let lastTickSec = -1;
+        const checkAlarmsTick = () => {
             const now = new Date();
+            const sec = Math.floor(now.getTime() / 1000);
+            if (sec === lastTickSec) return;
+            lastTickSec = sec;
+
+            if (!Array.isArray(patients) || patients.length === 0) return;
+
             const currentTimeStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+            const nowMs = now.getTime();
 
             patients.forEach(p => {
-                if (p.sensor_reminder && p.sensor_reminder === currentTimeStr) {
-                    if (window.currentlyRingingId !== p.id && window.lastRungTime !== (p.id + currentTimeStr)) {
-                        window.lastRungTime = p.id + currentTimeStr;
-                        window.alarmStartTime = Date.now();
-                        playSensorAlert(p);
+                if (!p.sensor_reminder) return;
+                const remNormalized = String(p.sensor_reminder).trim().replace(' ', 'T').slice(0, 16);
+                const rungKey = `${p.id}_${remNormalized}`;
+                if (window._rungAlarmKeys[rungKey]) return;
+
+                let isDue = (remNormalized === currentTimeStr);
+                if (!isDue) {
+                    const remDate = new Date(remNormalized);
+                    if (!isNaN(remDate.getTime())) {
+                        const diffMs = nowMs - remDate.getTime();
+                        // نافذة أمان دقيقتين حتى لا يفوت المنبه أبداً لو المتصفح أبطأ المؤقت
+                        if (diffMs >= 0 && diffMs <= 120000) {
+                            isDue = true;
+                        }
                     }
                 }
-                // المنبه يستمر في الرنين حتى يتم إيقافه يدوياً من المستخدم (حذفنا التأجيل التلقائي)
+
+                if (isDue && window.currentlyRingingId !== p.id) {
+                    window._rungAlarmKeys[rungKey] = true;
+                    window.lastRungTime = p.id + currentTimeStr;
+                    window.alarmStartTime = Date.now();
+                    playSensorAlert(p);
+                }
             });
         };
+
+        // 1. محرك Web Worker (لا يتأثر بتبطيء التبويبات في الخلفية)
+        try {
+            const blob = new Blob([`setInterval(() => { self.postMessage('tick'); }, 1000);`], { type: 'text/javascript' });
+            const worker = new Worker(URL.createObjectURL(blob));
+            worker.onmessage = checkAlarmsTick;
+        } catch (e) {}
+
+        // 2. مؤقت احتياطي قياسي في الصفحة
+        setInterval(checkAlarmsTick, 1000);
+
+        // 3. مزامنة خفيفة كل 30 ثانية + عند العودة للتبويب لضمان وصول أي منبه مضبوط من جهاز آخر
+        setInterval(syncActiveAlarmsFromDB, 30000);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) {
+                syncActiveAlarmsFromDB();
+                checkAlarmsTick();
+            }
+        });
     }
 
     // 4. تشغيل التنبيه
@@ -15368,7 +15495,9 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         window.currentlyRingingId = patient.id;
         displayPatients();
         alertAudio.currentTime = 0;
-        alertAudio.play().catch(() => { });
+        alertAudio.play().catch(() => {
+            startFallbackSiren();
+        });
 
         // إطلاق إشعار ويندوز والخلفية فوراً عبر Service Worker
         triggerSystemBackgroundNotification(patient);
@@ -15391,6 +15520,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     function stopAlarmSound() {
         alertAudio.pause();
         alertAudio.currentTime = 0;
+        stopFallbackSiren();
         window.currentlyRingingId = null;
         window.alarmStartTime = null;
         displayPatients();
