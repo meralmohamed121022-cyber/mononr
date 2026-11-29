@@ -57,7 +57,7 @@ module.exports = async function handler(req, res) {
     try {
         // 1. استعلام خفيف جداً عن المرضى المستحقين في هذه الدقيقة فقط
         const duePatients = await supabaseFetch(
-            `patients?sensor_reminder=eq.${encodeURIComponent(currentTimeStr)}&select=id,national_id,patient_name,pharmacy_code,sensor_reminder`
+            `patients?sensor_reminder=eq.${encodeURIComponent(currentTimeStr)}&select=id,national_id,patient_name,pharmacy_id,sensor_reminder`
         );
 
         // إذا لم يوجد منبه في هذه الدقيقة، ننهي الطلب فوراً بأقل استهلاك ممكن
@@ -65,13 +65,30 @@ module.exports = async function handler(req, res) {
             return res.status(200).json({ ok: true, checkedAt: currentTimeStr, dueCount: 0, sent: 0 });
         }
 
-        // 2. جلب اشتراكات المتصفحات للصيدليات المعنية فقط
-        const pharmacyCodes = [...new Set(duePatients.map(p => p.pharmacy_code).filter(Boolean))];
-        if (pharmacyCodes.length === 0) {
+        // 2. جلب اشتراكات المتصفحات للصيدليات المعنية فقط (يدعم pharmacy_id أو pharmacy_code)
+        const pharmacyIds = [...new Set(duePatients.map(p => p.pharmacy_id).filter(Boolean).map(String))];
+        if (pharmacyIds.length === 0) {
             return res.status(200).json({ ok: true, checkedAt: currentTimeStr, dueCount: duePatients.length, sent: 0 });
         }
 
-        const inFilter = pharmacyCodes.map(c => `"${String(c).replace(/"/g, '')}"`).join(',');
+        // جلب pharmacy_code المقابل لكل pharmacy_id لضمان التطابق في جميع الحالات
+        const idFilter = pharmacyIds.map(id => `"${id.replace(/"/g, '')}"`).join(',');
+        const pharmacies = await supabaseFetch(
+            `pharmacies?id=in.(${encodeURIComponent(idFilter)})&select=id,pharmacy_code`
+        ).catch(() => []);
+
+        const idToCodes = {};
+        const allKeys = new Set(pharmacyIds);
+        for (const ph of (pharmacies || [])) {
+            const keys = [String(ph.id)];
+            if (ph.pharmacy_code) {
+                keys.push(String(ph.pharmacy_code));
+                allKeys.add(String(ph.pharmacy_code));
+            }
+            idToCodes[String(ph.id)] = keys;
+        }
+
+        const inFilter = [...allKeys].map(k => `"${k.replace(/"/g, '')}"`).join(',');
         const subscriptions = await supabaseFetch(
             `push_subscriptions?pharmacy_code=in.(${encodeURIComponent(inFilter)})&select=id,pharmacy_code,endpoint,p256dh,auth`
         );
@@ -85,10 +102,11 @@ module.exports = async function handler(req, res) {
 
         // 3. إرسال إشعار Web Push لكل متصفح مشترك في نفس الصيدلية
         for (const patient of duePatients) {
-            const targetSubs = subscriptions.filter(s => s.pharmacy_code === patient.pharmacy_code);
+            const validKeys = idToCodes[String(patient.pharmacy_id)] || [String(patient.pharmacy_id)];
+            const targetSubs = subscriptions.filter(s => validKeys.includes(String(s.pharmacy_code)));
             const payload = JSON.stringify({
                 title: `🚨 منبه مستحق: ${patient.national_id || ''}`,
-                body: `المريض ${patient.patient_name || patient.national_id || ''} مستحق للفحص الآن في صيدلية ${patient.pharmacy_code}. اضغط لفتح الملف.`,
+                body: `المريض ${patient.patient_name || patient.national_id || ''} مستحق للفحص الآن. اضغط لفتح الملف.`,
                 tag: `alarm-${patient.id}-${currentTimeStr}`,
                 patientId: patient.id,
                 url: `./?tab=patients&filter=today&search=${encodeURIComponent(patient.national_id || '')}`
