@@ -4911,8 +4911,9 @@
                             <path d="m21 21-4.35-4.35"></path>
                         </svg>
                     </div>
-                    <input type="text" class="search-input" id="searchInput" placeholder="Search by ID, prescription..."
-                        oninput="searchPatients()" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true">
+                    <input type="search" name="mono_patient_search_field" class="search-input" id="searchInput" placeholder="Search by ID, prescription..."
+                        readonly onfocus="this.removeAttribute('readonly');" onblur="if(!this.value) this.setAttribute('readonly','readonly');"
+                        oninput="window._userTypedSearch=true; searchPatients()" autocomplete="new-password" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other">
                 </div>
                 <div class="date-filter">
                     <div style="position: relative; height: 100%; display: flex; align-items: stretch; background: #fff; border: 2px solid var(--border); border-radius: 10px; overflow: hidden;">
