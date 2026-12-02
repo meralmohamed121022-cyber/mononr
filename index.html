@@ -11352,23 +11352,28 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const dateStr = d.dateStr || `${dNum}-${mName}-${yNum} ${timeStr}`;
 
         const idSvg = d.idSvg || (nationalId ? generateCode128Svg(nationalId, { width: 1.25, height: 28, fontSize: 9 }) : '<div style="font-size:9px; color:#888; padding:3px;">لا يوجد رقم هوية</div>');
-        const queueSvg = d.queueSvg || ((queueNum && queueNum !== '---') ? generateCode128Svg(String(queueNum), { width: 1.2, height: 32, showText: false }) : '');
+        const queueSvg = d.queueSvg || ((queueNum && queueNum !== '---') ? generateCode128Svg(String(queueNum), { width: 0.85, height: 20, showText: false }) : '');
 
         return `
-        <div class="label-body">
-            <!-- Header: Pharmacy & Date -->
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1.5px solid #000; padding-bottom: 2px;">
+        <div class="label-body" style="position: relative; overflow: hidden;">
+            ${d.showDeliveryWatermark ? `
+            <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0; overflow: hidden;">
+                <span style="font-size: 42px; font-weight: 900; color: rgba(0, 0, 0, 0.13); transform: rotate(-22deg); letter-spacing: 2px; user-select: none;">توصيل</span>
+            </div>` : ''}
+            <!-- Header: Pharmacy & Delivery & Date -->
+            <div style="position: relative; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 4px; border-bottom: 1.5px solid #000; padding-bottom: 2px;">
                 <div style="text-align: right; line-height: 1.1;">
                     <div style="font-weight: 900; font-size: 11px; color: #000;">${pharmacyName}</div>
                     <div style="font-size: 8px; font-weight: bold; color: #333;">هاتف: <span dir="ltr">${pharmacyPhone}</span></div>
                 </div>
+                ${d.isDelivery ? `<div style="border: 1.5px solid #000; background: #000; color: #fff; padding: 1px 6px; border-radius: 3px; font-size: 9.5px; font-weight: 900; line-height: 1.1; white-space: nowrap;">توصيل</div>` : ''}
                 <div style="text-align: left; font-size: 8px; font-weight: bold; color: #000; line-height: 1.1;" dir="ltr">
                     ${dateStr}
                 </div>
             </div>
 
             <!-- Patient Info & Mobile & Rx (Compact Row) -->
-            <div style="display: flex; justify-content: space-between; align-items: center; padding: 2px 0; border-bottom: 1px dashed #aaa;">
+            <div style="position: relative; z-index: 1; display: flex; justify-content: space-between; align-items: center; padding: 2px 0; border-bottom: 1px dashed #aaa;">
                 <div style="font-size: 10.5px; font-weight: 900; color: #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%;">
                     👤 ${patientName}
                 </div>
@@ -11385,9 +11390,9 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             </div>
 
             <!-- Middle Row: Big Queue Number in Center + Queue Barcode on Side -->
-            <div style="display: flex; align-items: center; justify-content: space-between; padding: 2px 6px; margin: 3px 0;">
+            <div style="position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 2px 6px; margin: 3px 0;">
                 <!-- Queue Barcode on Side (Left) -->
-                <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 85px;">
+                <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 60px; background: #fff; padding: 1px 2px; border-radius: 2px;">
                     ${queueSvg}
                 </div>
 
@@ -11400,7 +11405,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             </div>
 
             <!-- Barcode: National ID (Full width, centered) -->
-            <div style="text-align: center; border-top: 1.5px solid #000; padding-top: 3px; margin-top: 2px;">
+            <div style="position: relative; z-index: 2; text-align: center; border-top: 1.5px solid #000; padding-top: 3px; margin-top: 2px; background: #fff;">
                 <div style="font-size: 8px; font-weight: 900; line-height: 1; letter-spacing: 0.5px; margin-bottom: 2px;">رقم الهوية (NATIONAL ID)</div>
                 <div>${idSvg}</div>
             </div>
@@ -11433,7 +11438,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const dateStr = d.dateStr || `${dNum}-${mName}-${yNum} ${timeStr}`;
 
         const idSvg = nationalId ? generateCode128Svg(nationalId, { width: 1.35, height: 32, fontSize: 10 }) : '<div style="font-size:10px; color:#666; padding:4px;">لا يوجد رقم هوية</div>';
-        const queueSvg = (queueNum && queueNum !== '---') ? generateCode128Svg(String(queueNum), { width: 1.45, height: 36, showText: false }) : '';
+        const queueSvg = (queueNum && queueNum !== '---') ? generateCode128Svg(String(queueNum), { width: 0.95, height: 22, showText: false }) : '';
 
         // أدوية إذا كانت متوفرة
         let drugsSection = '';
@@ -11451,33 +11456,38 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         }
 
         return `
-        <div class="epson-roll-ticket" dir="rtl">
+        <div class="epson-roll-ticket" dir="rtl" style="position: relative; overflow: hidden;">
+            ${d.showDeliveryWatermark ? `
+            <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0; overflow: hidden;">
+                <span style="font-size: 56px; font-weight: 900; color: rgba(0, 0, 0, 0.12); transform: rotate(-28deg); letter-spacing: 3px; user-select: none;">توصيل</span>
+            </div>` : ''}
             <!-- Header -->
-            <div style="text-align: center; margin-bottom: 5px;">
+            <div style="position: relative; z-index: 1; text-align: center; margin-bottom: 5px;">
                 <div style="font-size: 15px; font-weight: 900; color: #000; letter-spacing: 0.5px; line-height: 1.2;">${pharmacyName}</div>
                 <div style="font-size: 10px; font-weight: bold; color: #222; margin-top: 2px;">
                     هاتف: <span dir="ltr">${pharmacyPhone}</span>
                 </div>
+                ${d.isDelivery ? `<div style="display: inline-block; border: 1.5px solid #000; background: #000; color: #fff; padding: 1px 10px; border-radius: 4px; font-size: 11px; font-weight: 900; margin-top: 3px;">توصيل</div>` : ''}
                 <div style="font-size: 9.5px; font-weight: 600; color: #333; margin-top: 2px;" dir="ltr">
                     ${dateStr}
                 </div>
             </div>
 
-            <div style="border-top: 1.5px dashed #000; margin: 6px 0;"></div>
+            <div style="position: relative; z-index: 1; border-top: 1.5px dashed #000; margin: 6px 0;"></div>
 
             <!-- Big Queue Number -->
-            <div style="text-align: center; padding: 4px 0;">
+            <div style="position: relative; z-index: 1; text-align: center; padding: 4px 0;">
                 <div style="font-size: 10.5px; font-weight: 900; color: #222; letter-spacing: 1px;">رقم الانتظار / QUEUE NO.</div>
                 <div style="font-size: 52px; font-weight: 900; line-height: 1.05; font-family: Impact, 'Arial Black', -apple-system, sans-serif; letter-spacing: 2px; color: #000; margin: 4px 0;">
                     ${queueNum}
                 </div>
-                ${queueSvg ? `<div style="display: flex; justify-content: center; margin-top: 4px;">${queueSvg}</div>` : ''}
+                ${queueSvg ? `<div style="display: inline-flex; justify-content: center; margin-top: 4px; background: #fff; padding: 2px 4px; border-radius: 2px;">${queueSvg}</div>` : ''}
             </div>
 
-            <div style="border-top: 1.5px dashed #000; margin: 6px 0;"></div>
+            <div style="position: relative; z-index: 1; border-top: 1.5px dashed #000; margin: 6px 0;"></div>
 
             <!-- Patient Info -->
-            <div style="text-align: right; line-height: 1.5; font-size: 11px;">
+            <div style="position: relative; z-index: 1; text-align: right; line-height: 1.5; font-size: 11px;">
                 <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 3px;">
                     <span style="font-weight: 800; color: #111;">👤 المريض:</span>
                     <span style="font-weight: 900; font-size: 12.5px; color: #000;">${patientName}</span>
@@ -11497,17 +11507,16 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             ${drugsSection}
 
             <!-- National ID & Barcode -->
-            <div style="text-align: center; border-top: 1.5px dashed #000; padding-top: 6px; margin-top: 6px;">
+            <div style="position: relative; z-index: 2; text-align: center; border-top: 1.5px dashed #000; padding-top: 6px; margin-top: 6px; background: #fff;">
                 <div style="font-size: 9px; font-weight: 900; margin-bottom: 3px;">رقم الهوية (NATIONAL ID)</div>
                 <div style="display: flex; justify-content: center;">${idSvg}</div>
             </div>
 
-            <div style="border-top: 1.5px dashed #000; margin: 8px 0 6px 0;"></div>
+            <div style="position: relative; z-index: 1; border-top: 1.5px dashed #000; margin: 8px 0 6px 0;"></div>
 
             <!-- Footer -->
-            <div style="text-align: center; font-size: 9.5px; color: #222; line-height: 1.35;">
-                <div style="font-weight: 800;">يرجى الانتظار حتى استدعاء رقمكم</div>
-                <div style="margin-top: 2px;">نتمنى لكم دوام الصحة والعافية 🌿</div>
+            <div style="position: relative; z-index: 1; text-align: center; font-size: 9.5px; color: #222; line-height: 1.35;">
+                <div>نتمنى لكم دوام الصحة والعافية 🌿</div>
             </div>
 
             <!-- Paper Feed Spacing before cutter -->
@@ -11522,20 +11531,25 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         if (!d) return '';
         return `
         <div style="width: 100%; display: flex; justify-content: center; align-items: center; padding: 4px;">
-            <div style="width: 290px; height: 190px; background: #ffffff; border: 1.5px solid #000; border-radius: 6px; padding: 6px 8px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 4px 12px rgba(0,0,0,0.08);">
-                <!-- Header: Pharmacy & Date -->
-                <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1.5px solid #000; padding-bottom: 2px;">
+            <div style="position: relative; overflow: hidden; width: 290px; height: 190px; background: #ffffff; border: 1.5px solid #000; border-radius: 6px; padding: 6px 8px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 4px 12px rgba(0,0,0,0.08);">
+                ${d.showDeliveryWatermark ? `
+                <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0; overflow: hidden;">
+                    <span style="font-size: 40px; font-weight: 900; color: rgba(0, 0, 0, 0.13); transform: rotate(-22deg); letter-spacing: 2px; user-select: none;">توصيل</span>
+                </div>` : ''}
+                <!-- Header: Pharmacy & Delivery & Date -->
+                <div style="position: relative; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 4px; border-bottom: 1.5px solid #000; padding-bottom: 2px;">
                     <div style="text-align: right; line-height: 1.1;">
                         <div style="font-weight: 900; font-size: 11px; color: #000;">${d.pharmacyName}</div>
                         <div style="font-size: 8px; font-weight: bold; color: #333;">هاتف: <span dir="ltr">${d.pharmacyPhone}</span></div>
                     </div>
+                    ${d.isDelivery ? `<div style="border: 1.5px solid #000; background: #000; color: #fff; padding: 1px 6px; border-radius: 3px; font-size: 9.5px; font-weight: 900; line-height: 1.1; white-space: nowrap;">توصيل</div>` : ''}
                     <div style="text-align: left; font-size: 8px; font-weight: bold; color: #000; line-height: 1.1;" dir="ltr">
                         ${d.dateStr}
                     </div>
                 </div>
 
                 <!-- Patient Info & Mobile & Rx (Compact Row) -->
-                <div style="display: flex; justify-content: space-between; align-items: center; padding: 2px 0; border-bottom: 1px dashed #aaa;">
+                <div style="position: relative; z-index: 1; display: flex; justify-content: space-between; align-items: center; padding: 2px 0; border-bottom: 1px dashed #aaa;">
                     <div style="font-size: 10px; font-weight: 900; color: #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%;">
                         👤 ${d.patientName}
                     </div>
@@ -11550,8 +11564,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 </div>
 
                 <!-- Middle Row: Big Queue Number in Center + Queue Barcode on Side -->
-                <div style="display: flex; align-items: center; justify-content: space-between; padding: 2px 4px; margin: 2px 0;">
-                    <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 80px;">
+                <div style="position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 2px 4px; margin: 2px 0;">
+                    <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 60px; background: #fff; padding: 1px 2px; border-radius: 2px;">
                         ${d.queueSvg}
                     </div>
                     <div style="flex: 1; text-align: center;">
@@ -11562,7 +11576,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 </div>
 
                 <!-- Barcode: National ID (Full width, centered) -->
-                <div style="text-align: center; border-top: 1.5px solid #000; padding-top: 2px; margin-top: 2px;">
+                <div style="position: relative; z-index: 2; text-align: center; border-top: 1.5px solid #000; padding-top: 2px; margin-top: 2px; background: #fff;">
                     <div style="font-size: 7.5px; font-weight: 900; line-height: 1; letter-spacing: 0.5px; margin-bottom: 2px;">رقم الهوية (NATIONAL ID)</div>
                     <div>${d.idSvg}</div>
                 </div>
@@ -11680,7 +11694,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const dateStr = `${dNum}-${mName}-${yNum} ${timeStr}`;
 
         const idSvg = nationalId ? generateCode128Svg(nationalId, { width: 1.25, height: 28, fontSize: 9 }) : '<div style="font-size:9px; color:#888; padding:3px;">لا يوجد رقم هوية</div>';
-        const queueSvg = (queueNum && queueNum !== '---') ? generateCode128Svg(String(queueNum), { width: 1.2, height: 32, showText: false }) : '';
+        const queueSvg = (queueNum && queueNum !== '---') ? generateCode128Svg(String(queueNum), { width: 0.85, height: 20, showText: false }) : '';
 
         window.currentPrintLabelData = {
             queueNum,
@@ -11693,9 +11707,12 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             dateStr,
             queueSvg,
             idSvg,
-            drugs: p.drugs || []
+            drugs: p.drugs || [],
+            isDelivery: false,
+            showDeliveryWatermark: false
         };
 
+        const esc = (v) => String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const isInvoice = (activeType === 'invoice');
 
         const modalContent = `
@@ -11704,17 +11721,83 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     
                     <!-- العمود الأيمن: التحكم والاختيار والطباعة -->
                     <div style="display: flex; flex-direction: column; gap: 8px;">
-                        <!-- بطاقة معلومات المريض مدمجة وواضحة -->
+                        <!-- بطاقة معلومات المريض مدمجة وواضحة مع زر التعديل -->
                         <div style="background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 10px; padding: 8px 12px;">
-                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
-                                <span style="font-size: 15px; font-weight: 900; color: #0f172a;">👤 ${patientName}</span>
-                                <span style="background: #0284c7; color: white; padding: 2px 10px; border-radius: 20px; font-size: 13px; font-weight: 900;">#${queueNum}</span>
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px;">
+                                <span id="printSummaryName" style="font-size: 15px; font-weight: 900; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">👤 ${esc(patientName)}</span>
+                                <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                                    <button type="button" id="btnTogglePrintEdit" onclick="togglePrintEditPanel()"
+                                            style="background: #eff6ff; color: #1d4ed8; border: 1.5px solid #93c5fd; border-radius: 8px; padding: 3px 9px; font-size: 11.5px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;">
+                                        ✏️ تعديل
+                                    </button>
+                                    <span id="printSummaryQueue" style="background: #0284c7; color: white; padding: 2px 10px; border-radius: 20px; font-size: 13px; font-weight: 900;">#${esc(queueNum)}</span>
+                                </div>
                             </div>
-                            <div style="display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; font-weight: 700; color: #475569; border-top: 1px dashed #cbd5e1; padding-top: 4px;">
-                                ${nationalId ? `<span>🆔 <span dir="ltr">${nationalId}</span></span>` : ''}
-                                ${phoneNumber ? `<span>📱 <span dir="ltr">${phoneNumber}</span></span>` : ''}
-                                ${rxNumbers ? `<span>📋 <span dir="ltr">${rxNumbers}</span></span>` : ''}
+                            <div id="printSummaryDetails" style="display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; font-weight: 700; color: #475569; border-top: 1px dashed #cbd5e1; padding-top: 4px;">
+                                ${nationalId ? `<span>🆔 <span dir="ltr">${esc(nationalId)}</span></span>` : ''}
+                                ${phoneNumber ? `<span>📱 <span dir="ltr">${esc(phoneNumber)}</span></span>` : ''}
+                                ${rxNumbers ? `<span>📋 <span dir="ltr">${esc(rxNumbers)}</span></span>` : ''}
                             </div>
+
+                            <!-- لوحة تعديل البيانات الفورية -->
+                            <div id="printEditPanel" style="display: none; margin-top: 8px; padding-top: 8px; border-top: 1.5px solid #cbd5e1;">
+                                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 11px;">
+                                    <div>
+                                        <label style="display:block; font-weight:800; color:#475569; margin-bottom:2px;">👤 اسم المريض</label>
+                                        <input type="text" value="${esc(patientName)}" oninput="updatePrintLabelField('patientName', this.value)"
+                                               style="width:100%; padding:5px 7px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; font-weight:700; box-sizing:border-box;">
+                                    </div>
+                                    <div>
+                                        <label style="display:block; font-weight:800; color:#475569; margin-bottom:2px;">🔢 رقم الطابور</label>
+                                        <input type="text" value="${esc(queueNum)}" oninput="updatePrintLabelField('queueNum', this.value)" dir="ltr"
+                                               style="width:100%; padding:5px 7px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; font-weight:700; box-sizing:border-box;">
+                                    </div>
+                                    <div>
+                                        <label style="display:block; font-weight:800; color:#475569; margin-bottom:2px;">🆔 رقم الهوية</label>
+                                        <input type="text" value="${esc(nationalId)}" oninput="updatePrintLabelField('nationalId', this.value)" dir="ltr"
+                                               style="width:100%; padding:5px 7px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; font-weight:700; box-sizing:border-box;">
+                                    </div>
+                                    <div>
+                                        <label style="display:block; font-weight:800; color:#475569; margin-bottom:2px;">📱 الجوال</label>
+                                        <input type="text" value="${esc(phoneNumber)}" oninput="updatePrintLabelField('phoneNumber', this.value)" dir="ltr"
+                                               style="width:100%; padding:5px 7px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; font-weight:700; box-sizing:border-box;">
+                                    </div>
+                                    <div style="grid-column: 1 / -1;">
+                                        <label style="display:block; font-weight:800; color:#475569; margin-bottom:2px;">📋 الوصفة (Rx)</label>
+                                        <input type="text" value="${esc(rxNumbers)}" oninput="updatePrintLabelField('rxNumbers', this.value)" dir="ltr"
+                                               style="width:100%; padding:5px 7px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; font-weight:700; box-sizing:border-box;">
+                                    </div>
+                                    <div>
+                                        <label style="display:block; font-weight:800; color:#475569; margin-bottom:2px;">🏥 اسم الصيدلية</label>
+                                        <input type="text" value="${esc(pharmacyName)}" oninput="updatePrintLabelField('pharmacyName', this.value)"
+                                               style="width:100%; padding:5px 7px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; font-weight:700; box-sizing:border-box;">
+                                    </div>
+                                    <div>
+                                        <label style="display:block; font-weight:800; color:#475569; margin-bottom:2px;">📞 هاتف الصيدلية</label>
+                                        <input type="text" value="${esc(pharmacyPhone)}" oninput="updatePrintLabelField('pharmacyPhone', this.value)" dir="ltr"
+                                               style="width:100%; padding:5px 7px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; font-weight:700; box-sizing:border-box;">
+                                    </div>
+                                    <div style="grid-column: 1 / -1;">
+                                        <label style="display:block; font-weight:800; color:#475569; margin-bottom:2px;">📅 التاريخ والوقت</label>
+                                        <input type="text" value="${esc(dateStr)}" oninput="updatePrintLabelField('dateStr', this.value)" dir="ltr"
+                                               style="width:100%; padding:5px 7px; border:1px solid #cbd5e1; border-radius:6px; font-size:11.5px; font-weight:700; box-sizing:border-box;">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- خيارات التوصيل والعلامة المائية -->
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                            <button type="button" id="btnTogglePrintDelivery" onclick="togglePrintDelivery()"
+                                    style="padding: 8px 6px; border-radius: 9px; cursor: pointer; font-size: 12px; font-weight: 900; border: 1.5px solid #cbd5e1; background: #ffffff; color: #475569; display: flex; align-items: center; justify-content: center; gap: 5px; transition: all 0.15s;">
+                                <span>🚚</span>
+                                <span id="lblTogglePrintDelivery">توصيل: لا</span>
+                            </button>
+                            <button type="button" id="btnTogglePrintWatermark" onclick="togglePrintDeliveryWatermark()"
+                                    style="padding: 8px 6px; border-radius: 9px; cursor: pointer; font-size: 12px; font-weight: 900; border: 1.5px solid #cbd5e1; background: #ffffff; color: #475569; display: flex; align-items: center; justify-content: center; gap: 5px; transition: all 0.15s;">
+                                <span>💧</span>
+                                <span id="lblTogglePrintWatermark">ووترمارك توصيل: لا</span>
+                            </button>
                         </div>
 
                         <!-- اختيار نوع الطابعة -->
@@ -11779,6 +11862,94 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             '',
             'modal-print-wide'
         );
+    }
+
+    function refreshPrintModalPreview() {
+        const previewContainer = document.getElementById('liveCardPreviewContainer');
+        if (!previewContainer || !window.currentPrintLabelData) return;
+        const isInvoice = (window.currentActivePrinter === 'invoice');
+        previewContainer.innerHTML = isInvoice
+            ? getEpsonPreviewHtml(window.currentPrintLabelData)
+            : getZebraPreviewHtml(window.currentPrintLabelData);
+    }
+
+    function togglePrintEditPanel() {
+        const panel = document.getElementById('printEditPanel');
+        const btn = document.getElementById('btnTogglePrintEdit');
+        if (!panel) return;
+        const isHidden = (panel.style.display === 'none' || panel.style.display === '');
+        panel.style.display = isHidden ? 'block' : 'none';
+        if (btn) {
+            btn.style.background = isHidden ? '#1d4ed8' : '#eff6ff';
+            btn.style.color = isHidden ? '#ffffff' : '#1d4ed8';
+            btn.innerHTML = isHidden ? '✅ إخفاء التعديل' : '✏️ تعديل';
+        }
+    }
+
+    function updatePrintLabelField(field, val) {
+        const d = window.currentPrintLabelData;
+        if (!d) return;
+
+        if (field === 'queueNum') {
+            d.queueNum = (val && val.trim() !== '') ? val.trim() : '---';
+            d.queueSvg = (d.queueNum && d.queueNum !== '---')
+                ? generateCode128Svg(String(d.queueNum), { width: 0.85, height: 20, showText: false })
+                : '';
+        } else if (field === 'nationalId') {
+            d.nationalId = String(val || '').trim();
+            d.idSvg = d.nationalId
+                ? generateCode128Svg(d.nationalId, { width: 1.25, height: 28, fontSize: 9 })
+                : '<div style="font-size:9px; color:#888; padding:3px;">لا يوجد رقم هوية</div>';
+        } else {
+            d[field] = val;
+        }
+
+        const sumName = document.getElementById('printSummaryName');
+        const sumQueue = document.getElementById('printSummaryQueue');
+        const sumDetails = document.getElementById('printSummaryDetails');
+        if (sumName) sumName.textContent = '👤 ' + (d.patientName || 'بدون اسم');
+        if (sumQueue) sumQueue.textContent = '#' + (d.queueNum || '---');
+        if (sumDetails) {
+            sumDetails.innerHTML = [
+                d.nationalId ? `<span>🆔 <span dir="ltr">${d.nationalId}</span></span>` : '',
+                d.phoneNumber ? `<span>📱 <span dir="ltr">${d.phoneNumber}</span></span>` : '',
+                d.rxNumbers ? `<span>📋 <span dir="ltr">${d.rxNumbers}</span></span>` : ''
+            ].filter(Boolean).join('');
+        }
+
+        refreshPrintModalPreview();
+    }
+
+    function togglePrintDelivery() {
+        const d = window.currentPrintLabelData;
+        if (!d) return;
+        d.isDelivery = !d.isDelivery;
+
+        const btn = document.getElementById('btnTogglePrintDelivery');
+        const lbl = document.getElementById('lblTogglePrintDelivery');
+        if (btn && lbl) {
+            btn.style.background = d.isDelivery ? '#fef3c7' : '#ffffff';
+            btn.style.borderColor = d.isDelivery ? '#d97706' : '#cbd5e1';
+            btn.style.color = d.isDelivery ? '#92400e' : '#475569';
+            lbl.textContent = d.isDelivery ? 'توصيل: نعم ✓' : 'توصيل: لا';
+        }
+        refreshPrintModalPreview();
+    }
+
+    function togglePrintDeliveryWatermark() {
+        const d = window.currentPrintLabelData;
+        if (!d) return;
+        d.showDeliveryWatermark = !d.showDeliveryWatermark;
+
+        const btn = document.getElementById('btnTogglePrintWatermark');
+        const lbl = document.getElementById('lblTogglePrintWatermark');
+        if (btn && lbl) {
+            btn.style.background = d.showDeliveryWatermark ? '#e0f2fe' : '#ffffff';
+            btn.style.borderColor = d.showDeliveryWatermark ? '#0284c7' : '#cbd5e1';
+            btn.style.color = d.showDeliveryWatermark ? '#0369a1' : '#475569';
+            lbl.textContent = d.showDeliveryWatermark ? 'ووترمارك توصيل: نعم ✓' : 'ووترمارك توصيل: لا';
+        }
+        refreshPrintModalPreview();
     }
 
     function openPrintLabelModalFromHistory(historyId, printerType = 'wasfaty') {
