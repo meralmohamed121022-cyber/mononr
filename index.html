@@ -6578,6 +6578,27 @@
                             // إضافة المريض الجديد لأول القائمة
                             if (!patients.some(p => String(p.id) === String(payload.new.id))) {
                                 patients.unshift(mapPatientData(payload.new));
+                                // جلب الوصفات المرتبطة بالمريض الجديد لأن حدث INSERT لا يحتوي على جدول الوصفات
+                                const newInsertedId = payload.new.id;
+                                setTimeout(async () => {
+                                    try {
+                                        const targetP = patients.find(p => String(p.id) === String(newInsertedId));
+                                        if (targetP && (!targetP.prescriptions || targetP.prescriptions.length === 0)) {
+                                            const { data: rxList } = await supabaseClient
+                                                .from('prescriptions')
+                                                .select('prescription_number, note')
+                                                .eq('patient_id', newInsertedId);
+                                            if (rxList && rxList.length > 0) {
+                                                targetP.prescriptions = rxList.map(pr => ({
+                                                    number: String(pr.prescription_number || ''),
+                                                    note: pr.note || ''
+                                                }));
+                                                updateStats();
+                                                displayPatients();
+                                            }
+                                        }
+                                    } catch (e) { console.warn('Realtime rx fetch skip:', e); }
+                                }, 800);
                             }
                         } else if (payload.eventType === 'DELETE') {
                             // حذف المريض من المصفوفة
@@ -9244,11 +9265,19 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                         dispensing_date: map ? map.dispensingDate : (p.dispensing_date || todayStr),
                         next_refill_date: map ? map.nextRefillDate : (p.next_refill_date || todayStr)
                     };
-                });
-                await supabaseClient.from('prescriptions').insert(rxRows);
+                }).filter(r => r.prescription_number && String(r.prescription_number).trim() !== '');
+                if (rxRows.length > 0) {
+                    const { error: rxError } = await supabaseClient.from('prescriptions').insert(rxRows);
+                    if (rxError) {
+                        console.error('❌ Prescriptions insert error:', rxError);
+                        throw rxError;
+                    }
+                }
             }
 
             await loadPatientsFromSupabase();
+            updateStats();
+            if (typeof displayPatients === 'function') displayPatients();
             showModal('✅ Done', `Processed: ${counters.new} New, ${counters.moved} Pulled, ${counters.active} Active, ${counters.updated} Updated.`, `<button class="btn-primary" onclick="closeModal(); switchTab('patients'); filterPatients('imported');">OK</button>`);
             container.innerHTML = '';
         } catch (e) {
@@ -9591,8 +9620,11 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 const newMapped = batchData.map(p => mapPatientData(p));
 
                 newMapped.forEach(newP => {
-                    if (!patients.find(p => String(p.id) === String(newP.id))) {
+                    const existingIdx = patients.findIndex(p => String(p.id) === String(newP.id));
+                    if (existingIdx === -1) {
                         patients.push(newP);
+                    } else {
+                        patients[existingIdx] = newP;
                     }
                 });
 
