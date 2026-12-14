@@ -3449,6 +3449,10 @@
             background: #00B894 !important;
             border-color: #00B894 !important;
         }
+        .color-indicator.purple {
+            background: #8B5CF6 !important;
+            border-color: #7C3AED !important;
+        }
 
         /* إخفاء Color Picker Dropdown تماماً */
         .color-picker-dropdown {
@@ -7601,6 +7605,21 @@
         }
     }
 
+    window.sendPatientIdToQueueSearch = function(nid) {
+        const cleanNid = String(nid || '').trim();
+        if (!cleanNid) return;
+        if (typeof switchTab === 'function') switchTab('dispensed');
+        setTimeout(() => {
+            const inp = document.getElementById('dispenseSearchInput');
+            if (inp) {
+                inp.value = cleanNid;
+                inp.focus();
+                inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                if (typeof searchForDispensing === 'function') searchForDispensing();
+            }
+        }, 120);
+    };
+
     function createPatientCard(patient, searchTerm = '') {
         let card = document.createElement('div');
         card.className = 'patient-card fade-in';
@@ -7856,6 +7875,13 @@
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
                     CHECK
                 </button>
+                ${patient.nationalId ? `
+                <button class="btn-check-inline" onclick="sendPatientIdToQueueSearch('${String(patient.nationalId).replace(/'/g, '')}'); event.stopPropagation();"
+                    style="background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #fff; border: 1px solid #1e40af; box-shadow: 0 2px 5px rgba(37, 99, 235, 0.28);"
+                    title="إرسال الهوية لبحث الطابور لإضافتها للطابور">
+                    ➕ للطابور
+                </button>
+                ` : ''}
                 ${importBadgeHtml}
                 
                 ${patient.scannerCode ? `
@@ -9772,10 +9798,14 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             </div>
             ` : ''}
             
-            <div style="display: flex; justify-content: center; margin-bottom: 15px;">
-                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; background: #E8F5E9; padding: 10px 20px; border-radius: 10px; border: 1px solid #c8e6c9; user-select: none; transition: background 0.2s;">
+            <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-bottom: 15px;">
+                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; background: #E8F5E9; padding: 10px 16px; border-radius: 10px; border: 1px solid #c8e6c9; user-select: none; transition: background 0.2s;">
                     <input type="checkbox" id="quick-fridge-check" style="width: 18px; height: 18px; cursor: pointer;">
                     <span style="font-size: 13px; font-weight: bold; color: #2E7D32;">❄️ Fridge RX</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; background: #F3E5F5; padding: 10px 16px; border-radius: 10px; border: 1px solid #ce93d8; user-select: none; transition: background 0.2s;">
+                    <input type="checkbox" id="quick-mix-check" style="width: 18px; height: 18px; cursor: pointer;">
+                    <span style="font-size: 13px; font-weight: bold; color: #6A1B9A;">💜 Mix (عادي + ثلاجة)</span>
                 </label>
             </div>
 
@@ -9805,10 +9835,14 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 ${isBlocked ? '<span style="background: #ef4444; color: white; padding: 2px 8px; border-radius: 6px; font-size: 10px; font-weight: 800;">🚫 رافض الصرف</span>' : ''}
             </div>
             
-            <div style="display: flex; align-items: center; gap: 10px;">
-                <label style="display: flex; align-items: center; gap: 5px; cursor: pointer; background: #E8F5E9; padding: 6px 12px; border-radius: 8px; border: 1px solid #c8e6c9; user-select: none;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <label style="display: flex; align-items: center; gap: 5px; cursor: pointer; background: #E8F5E9; padding: 6px 10px; border-radius: 8px; border: 1px solid #c8e6c9; user-select: none;">
                     <input type="checkbox" id="fridge-check-${p.id}" style="width: 16px; height: 16px; cursor: pointer;">
                     <span style="font-size: 11px; font-weight: bold; color: #2E7D32;">❄️ Fridge</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 5px; cursor: pointer; background: #F3E5F5; padding: 6px 10px; border-radius: 8px; border: 1px solid #ce93d8; user-select: none;">
+                    <input type="checkbox" id="mix-check-${p.id}" style="width: 16px; height: 16px; cursor: pointer;">
+                    <span style="font-size: 11px; font-weight: bold; color: #6A1B9A;">💜 Mix</span>
                 </label>
 
                 <button onclick="addToQueue('${String(p.id)}', event)" 
@@ -9886,6 +9920,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const btn = (clickEvent && clickEvent.target) ? clickEvent.target.closest('button') : null;
         const nameInput = document.getElementById(`name-input-${pId}`);
         const fridgeCheck = document.getElementById(`fridge-check-${pId}`);
+        const mixCheck = document.getElementById(`mix-check-${pId}`);
         const newName = nameInput ? nameInput.value.trim() : '';
 
         if (!btn) return;
@@ -9895,8 +9930,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         btn.disabled = true;
         btn.innerHTML = '<span class="loading" style="width:12px; height:12px; border-width:2px; vertical-align:middle;"></span> WAITING...';
 
-        // تحديد اللون بناءً على الثلاجة
-        const assignedColor = (fridgeCheck && fridgeCheck.checked) ? 'blue' : 'none';
+        // تحديد اللون بناءً على الثلاجة أو الميكس
+        const assignedColor = (mixCheck && mixCheck.checked) ? 'purple' : ((fridgeCheck && fridgeCheck.checked) ? 'blue' : 'none');
         const patient = patients.find(p => String(p.id) === pId);
 
         if (!patient) {
@@ -9940,8 +9975,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             document.getElementById('dispenseSearchResults').style.display = 'none';
             document.getElementById('dispenseSearchInput').value = '';
 
-            // 2. إظهار رقم الانتظار الحقيقي وحالة الثلاجة في الـ Toast
-            const fridgeIcon = assignedColor === 'blue' ? '❄️' : '📦';
+            // 2. إظهار رقم الانتظار الحقيقي وحالة الثلاجة/الميكس في الـ Toast
+            const fridgeIcon = assignedColor === 'purple' ? '💜 ميكس' : (assignedColor === 'blue' ? '❄️' : '📦');
             showToast(`✅ #${assignedNumber} Added ${fridgeIcon}`);
 
         } catch (err) {
@@ -10160,7 +10195,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
             rowsHtml += `
         <tr id="queue-row-${p.id}" 
-            class="${p.cardColor === 'blue' ? 'color-blue' : ''} ${isBlocked ? 'queue-row-blocked' : ''}" 
+            class="${p.cardColor === 'blue' ? 'color-blue' : (p.cardColor === 'purple' ? 'color-purple' : '')} ${isBlocked ? 'queue-row-blocked' : ''}" 
             style="transition: background 0.2s; position: relative; ${isBlocked ? 'background: #fff5f5 !important; border-right: 4px solid #ef4444;' : ''}">
             
             <td style="text-align: center; vertical-align: middle;">
@@ -10273,8 +10308,9 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
             <td style="text-align: center;">
                 <div style="display: flex; align-items: center; justify-content: center; gap: 6px;">
-                    <div class="color-indicator ${p.cardColor === 'blue' ? 'active' : ''}" onclick="toggleCardColor('${p.id}')"></div>
-                    <input type="checkbox" class="dispense-checkbox" onclick="handleDispenseCheck(this, '${p.id}')">
+                    <div class="color-indicator ${p.cardColor === 'blue' ? 'active' : ''}" onclick="toggleSpecificCardColor('${p.id}', 'blue')" title="ثلاجة (أخضر)"></div>
+                    <div class="color-indicator ${p.cardColor === 'purple' ? 'purple' : ''}" onclick="toggleSpecificCardColor('${p.id}', 'purple')" style="border-color:#c084fc;" title="ميكس: عادي + ثلاجة (بنفسجي)"></div>
+                    <input type="checkbox" class="dispense-checkbox" onclick="handleDispenseCheck(this, '${p.id}')" title="تم الصرف">
                 </div>
             </td>
         </tr>`;
@@ -13848,13 +13884,41 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             });
         }
     });
-    // Toggle بين أبيض وأزرق فقط
+    async function toggleSpecificCardColor(patientId, targetColor) {
+        const patient = dispensingQueue.find(p => String(p.id) === String(patientId));
+        if (!patient) return;
+
+        patient.cardColor = (patient.cardColor === targetColor) ? 'none' : targetColor;
+
+        if (typeof showToast === 'function') {
+            showToast(patient.cardColor === 'purple' ? '💜 ميكس (عادي + ثلاجة)' : (patient.cardColor === 'blue' ? '❄️ ثلاجة' : '📦 عادي'));
+        }
+
+        filterQueue();
+
+        try {
+            await supabaseClient
+                .from('patients')
+                .update({ cardcolor: patient.cardColor })
+                .eq('id', patientId);
+        } catch (err) {
+            console.error('❌ فشل حفظ اللون:', err);
+        }
+    }
+
+    // Toggle بين أبيض وأخضر (ثلاجة) وبنفسجي (ميكس عادي + ثلاجة)
     async function toggleCardColor(patientId) {
         const patient = dispensingQueue.find(p => String(p.id) === String(patientId));
         if (!patient) return;
 
-        // Toggle: لو أزرق خليه أبيض، لو أبيض خليه أزرق
-        patient.cardColor = (patient.cardColor === 'blue') ? 'none' : 'blue';
+        // Cycle: none -> blue (ثلاجة) -> purple (ميكس) -> none
+        if (patient.cardColor === 'blue') patient.cardColor = 'purple';
+        else if (patient.cardColor === 'purple') patient.cardColor = 'none';
+        else patient.cardColor = 'blue';
+
+        if (typeof showToast === 'function') {
+            showToast(patient.cardColor === 'purple' ? '💜 ميكس (عادي + ثلاجة)' : (patient.cardColor === 'blue' ? '❄️ ثلاجة' : '📦 عادي'));
+        }
 
         // إعادة رسم الجدول
         filterQueue();
@@ -14469,9 +14533,11 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     async function quickAddAndQueue(newId) {
         window.currentQuickAddId = String(newId || '').trim();
 
-        // 1. Capture Fridge status from search checkbox
+        // 1. Capture Fridge & Mix status from search checkboxes
         const quickFridgeCheck = document.getElementById('quick-fridge-check');
+        const quickMixCheck = document.getElementById('quick-mix-check');
         const isFridgeInit = quickFridgeCheck ? quickFridgeCheck.checked : false;
+        const isMixInit = quickMixCheck ? quickMixCheck.checked : false;
 
         // 2. Hide search dropdown immediately
         const dropdown = document.getElementById('dispenseSearchResults');
@@ -14528,11 +14594,15 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 </div>
             </div>
 
-            <!-- 3. Fridge Rx Checkbox -->
-            <div>
-                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; background: #E8F5E9; padding: 8px 12px; border-radius: 8px; border: 1px solid #c8e6c9; user-select: none;">
-                    <input type="checkbox" id="modal-quick-fridge" ${isFridgeInit ? 'checked' : ''} style="width: 18px; height: 18px; cursor: pointer;">
-                    <span style="font-size: 13px; font-weight: 800; color: #2E7D32;">❄️ Fridge RX (أدوية ثلاجة)</span>
+            <!-- 3. Fridge & Mix Rx Checkboxes -->
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; background: #E8F5E9; padding: 8px 10px; border-radius: 8px; border: 1px solid #c8e6c9; user-select: none;">
+                    <input type="checkbox" id="modal-quick-fridge" ${isFridgeInit ? 'checked' : ''} style="width: 17px; height: 17px; cursor: pointer;">
+                    <span style="font-size: 12px; font-weight: 800; color: #2E7D32;">❄️ Fridge (ثلاجة)</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; background: #F3E5F5; padding: 8px 10px; border-radius: 8px; border: 1px solid #ce93d8; user-select: none;">
+                    <input type="checkbox" id="modal-quick-mix" ${isMixInit ? 'checked' : ''} style="width: 17px; height: 17px; cursor: pointer;">
+                    <span style="font-size: 12px; font-weight: 800; color: #6A1B9A;">💜 Mix (عادي+ثلاجة)</span>
                 </label>
             </div>
 
@@ -14569,11 +14639,12 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const phoneInput = document.getElementById('quickPhone');
         const rxInput = document.getElementById('quickRx');
         const fridgeCheck = document.getElementById('modal-quick-fridge');
+        const mixCheck = document.getElementById('modal-quick-mix');
 
         const name = nameInput ? nameInput.value.trim() : '';
         const phone = phoneInput ? phoneInput.value.trim() : '';
         const rx = rxInput ? rxInput.value.trim().toLowerCase() : '';
-        const assignedColor = (fridgeCheck && fridgeCheck.checked) ? 'blue' : 'none';
+        const assignedColor = (mixCheck && mixCheck.checked) ? 'purple' : ((fridgeCheck && fridgeCheck.checked) ? 'blue' : 'none');
 
         if (!id) {
             alert("⚠️ National ID is required");
