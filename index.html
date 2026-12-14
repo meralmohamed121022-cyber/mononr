@@ -4747,7 +4747,7 @@
                         <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
                         <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
                     </svg>
-                    ✍️ رايت (Write)
+                    ✍️ Write
                 </button>
             </div>
 
@@ -5061,7 +5061,7 @@
                             LIVE
                         </div>
                         <span style="color: #e2e8f0; font-weight: 600; letter-spacing: 0.5px;">آخر رقم تم إضافته للطابور:</span>
-                        <span id="lastAddedNum" style="background: linear-gradient(135deg, #3b82f6, #1e40af); color: #ffffff; padding: 4px 18px; border-radius: 8px; font-size: 20px; font-weight: 900; box-shadow: 0 0 15px rgba(59, 130, 246, 0.6), inset 0 2px 4px rgba(255, 255, 255, 0.4); border: 1px solid rgba(255, 255, 255, 0.3); text-shadow: 0 2px 4px rgba(0,0,0,0.5); display: inline-block; transition: all 0.4s ease;">0</span>
+                        <span id="lastAddedNum" onclick="jumpToLastQueueRow()" title="اضغط للانتقال إلى هذا الصف في الطابور" style="background: linear-gradient(135deg, #3b82f6, #1e40af); color: #ffffff; padding: 4px 18px; border-radius: 8px; font-size: 20px; font-weight: 900; box-shadow: 0 0 15px rgba(59, 130, 246, 0.6), inset 0 2px 4px rgba(255, 255, 255, 0.4); border: 1px solid rgba(255, 255, 255, 0.3); text-shadow: 0 2px 4px rgba(0,0,0,0.5); display: inline-block; transition: all 0.4s ease; cursor: pointer;">0</span>
                     </div>
                 </div>
 
@@ -5094,7 +5094,7 @@
                                     style="padding: 6px 14px; background: linear-gradient(135deg, #4f46e5, #4338ca); color: white; border: none; border-radius: 8px; font-weight: 800; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(79,70,229,0.3); transition: all 0.2s;" 
                                     title="طباعة نصوص وأرقام وباركود حرة على طابعة وصفتي أو الفاتورة">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
-                                <span>✍️ رايت (Write)</span>
+                                <span>✍️ WRITE</span>
                             </button>
                         </div>
                         <div style="position: relative; width: 250px;">
@@ -5537,54 +5537,159 @@
         return blockedPatientsList.some(b => String(b.nationalId).trim() === nid);
     }
 
-    function syncBlockedFromPatients() {
+    function parseBlockReasonFromNote(note) {
+        if (!note) return '';
+        const s = String(note);
+        const mDated = s.match(/\[BLOCKED\s*@\s*([^\]:]+)\s*:\s*([^\]]+)\]/i);
+        if (mDated && mDated[2]) return mDated[2].trim();
+        const m = s.match(/\[BLOCKED:\s*([^\]]+)\]/i);
+        if (m && m[1]) return m[1].trim();
+        const cleaned = s.replace(/\[BLOCKED(?:\s*@\s*[^\]:]+)?(?::[^\]]*)?\]/gi, '').replace(/\b(Auto-Imported|RE-IMPORTED|PULL)\b/gi, '').trim();
+        return cleaned || 'العميل رافض الصرف من الفرع بتاعنا';
+    }
+
+    function parseBlockDateFromNote(note) {
+        if (!note) return '';
+        const m = String(note).match(/\[BLOCKED\s*@\s*([^\]:]+)(?::[^\]]*)?\]/i);
+        return m && m[1] ? m[1].trim() : '';
+    }
+
+    function getBlockDate(nationalId) {
+        if (!nationalId) return '';
+        const nid = String(nationalId).trim();
+        const hit = blockedPatientsList.find(b => String(b.nationalId).trim() === nid);
+        if (hit && hit.date) return hit.date;
+        const pMatches = (patients || []).filter(p => String(p.nationalId || '').trim() === nid && p.generalNote && p.generalNote.includes('[BLOCKED'));
+        let bestDate = '';
+        let bestMs = 0;
+        pMatches.forEach(p => {
+            const d = parseBlockDateFromNote(p.generalNote) || p.updatedAt || p.createdAt || '';
+            const ms = d ? new Date(d).getTime() : 0;
+            if (ms >= bestMs) { bestMs = ms; bestDate = d; }
+        });
+        return bestDate;
+    }
+
+    function getBlockReason(nationalId) {
+        if (!nationalId) return 'العميل رافض الصرف من الفرع بتاعنا';
+        const nid = String(nationalId).trim();
+        const hit = blockedPatientsList.find(b => String(b.nationalId).trim() === nid);
+        if (hit && hit.reason && hit.reason !== 'العميل رافض الصرف من الفرع بتاعنا') return hit.reason;
+        const pMatches = (patients || []).filter(p => String(p.nationalId || '').trim() === nid && p.generalNote && p.generalNote.includes('[BLOCKED'));
+        for (const p of pMatches) {
+            const r = parseBlockReasonFromNote(p.generalNote);
+            if (r && r !== 'العميل رافض الصرف من الفرع بتاعنا') return r;
+        }
+        return (hit && hit.reason) || 'العميل رافض الصرف من الفرع بتاعنا';
+    }
+
+    async function syncBlockedFromPatients() {
         if (!Array.isArray(patients)) return;
         let modified = false;
         patients.forEach(p => {
-            if (p.nationalId && p.generalNote && p.generalNote.includes('[BLOCKED]')) {
+            if (p.nationalId && p.generalNote && p.generalNote.includes('[BLOCKED')) {
                 const nid = String(p.nationalId).trim();
-                if (!blockedPatientsList.find(b => String(b.nationalId).trim() === nid)) {
+                const parsedReason = parseBlockReasonFromNote(p.generalNote);
+                const parsedDate = parseBlockDateFromNote(p.generalNote) || p.updatedAt || p.createdAt || '';
+                const existing = blockedPatientsList.find(b => String(b.nationalId).trim() === nid);
+                if (!existing) {
                     blockedPatientsList.push({
                         nationalId: nid,
-                        reason: 'العميل رافض الصرف من الفرع بتاعنا',
-                        date: p.updatedAt || new Date().toISOString()
+                        reason: parsedReason,
+                        date: parsedDate || new Date().toISOString()
                     });
                     modified = true;
+                } else {
+                    if (parsedReason && (!existing.reason || existing.reason === 'العميل رافض الصرف من الفرع بتاعنا') && parsedReason !== existing.reason) {
+                        existing.reason = parsedReason;
+                        modified = true;
+                    }
+                    const exMs = existing.date ? new Date(existing.date).getTime() : 0;
+                    const pMs = parsedDate ? new Date(parsedDate).getTime() : 0;
+                    if (pMs > exMs) {
+                        existing.date = parsedDate;
+                        modified = true;
+                    }
                 }
             }
         });
         if (modified) {
             saveBlockedIds();
         }
+        // مزامنة أي حظر محلي قديم غير محفوظ في Supabase تلقائياً
+        if (currentUser && currentUser.id && typeof supabaseClient !== 'undefined') {
+            for (const b of blockedPatientsList) {
+                const bNid = String(b.nationalId || '').trim();
+                if (!bNid) continue;
+                const hasInDb = patients.some(p => String(p.nationalId || '').trim() === bNid && p.generalNote && p.generalNote.includes('[BLOCKED'));
+                if (!hasInDb) {
+                    const tag = `[BLOCKED @ ${b.date || new Date().toISOString()}: ${b.reason || 'العميل رافض الصرف من الفرع بتاعنا'}]`;
+                    try {
+                        const { data: inserted } = await supabaseClient.from('patients').insert([{
+                            pharmacy_id: currentUser.id,
+                            national_id: bNid,
+                            patient_name: '',
+                            general_note: tag,
+                            in_queue: false
+                        }]).select();
+                        if (inserted && inserted[0] && typeof mapPatientData === 'function') {
+                            patients.push(mapPatientData(inserted[0]));
+                        }
+                    } catch (_) {}
+                }
+            }
+        }
     }
 
     async function blockPatientId(nationalId, reason = 'العميل رافض الصرف من الفرع بتاعنا') {
         if (!nationalId) return;
         const nid = String(nationalId).trim();
-        if (!blockedPatientsList.find(b => String(b.nationalId).trim() === nid)) {
+        const finalReason = String(reason || '').trim() || 'العميل رافض الصرف من الفرع بتاعنا';
+        const nowIso = new Date().toISOString();
+        const existingIdx = blockedPatientsList.findIndex(b => String(b.nationalId).trim() === nid);
+        if (existingIdx === -1) {
             blockedPatientsList.push({
                 nationalId: nid,
-                reason: reason || 'العميل رافض الصرف من الفرع بتاعنا',
-                date: new Date().toISOString()
+                reason: finalReason,
+                date: nowIso
             });
-            saveBlockedIds();
+        } else {
+            blockedPatientsList[existingIdx].reason = finalReason;
+            blockedPatientsList[existingIdx].date = nowIso;
         }
+        saveBlockedIds();
 
-        // تحديث كل كروت المريض في الذاكرة
+        // تحديث كل كروت المريض في الذاكرة مع حفظ التاريخ والسبب داخل generalNote
+        const blockTag = `[BLOCKED @ ${nowIso}: ${finalReason}]`;
         const matches = patients.filter(p => String(p.nationalId).trim() === nid);
         matches.forEach(p => {
-            if (!p.generalNote || !p.generalNote.includes('[BLOCKED]')) {
-                p.generalNote = p.generalNote ? `[BLOCKED] ${p.generalNote}` : '[BLOCKED] العميل رافض الصرف من الفرع بتاعنا';
-            }
+            const cleanOld = String(p.generalNote || '').replace(/\[BLOCKED(?::[^\]]*)?\]/gi, '').trim();
+            p.generalNote = cleanOld ? `${blockTag} ${cleanOld}` : blockTag;
         });
 
-        // تحديث في السيرفر إن أمكن
-        if (currentUser && currentUser.id && matches.length > 0) {
-            matches.forEach(async (p) => {
+        // تحديث في السيرفر (Supabase) بشكل دائم
+        if (currentUser && currentUser.id) {
+            if (matches.length > 0) {
+                for (const p of matches) {
+                    try {
+                        await supabaseClient.from('patients').update({ general_note: p.generalNote }).eq('id', p.id);
+                    } catch (e) { console.error('Error syncing blocked state:', e); }
+                }
+            } else {
+                // إذا لم يكن للمريض كارت بعد، ننشئ سجل حظر في Supabase ليصل لكل الأجهزة
                 try {
-                    await supabaseClient.from('patients').update({ general_note: p.generalNote }).eq('id', p.id);
-                } catch(e) { console.error('Error syncing blocked state:', e); }
-            });
+                    const { data: inserted } = await supabaseClient.from('patients').insert([{
+                        pharmacy_id: currentUser.id,
+                        national_id: nid,
+                        patient_name: '',
+                        general_note: blockTag,
+                        in_queue: false
+                    }]).select();
+                    if (inserted && inserted[0] && typeof mapPatientData === 'function') {
+                        patients.push(mapPatientData(inserted[0]));
+                    }
+                } catch (e) { console.error('Error saving orphan block to Supabase:', e); }
+            }
         }
 
         updateStats();
@@ -5593,7 +5698,7 @@
             renderDispensingQueue();
         }
         checkBlockedOnAddInput();
-        showToast(`🚫 تم حظر الهوية: ${nid}`);
+        showToast(`🚫 تم حظر الهوية (${nid}): ${finalReason}`);
     }
 
     async function unblockPatientId(nationalId) {
@@ -5605,8 +5710,8 @@
         // إزالة الحظر من كروت المريض في الذاكرة
         const matches = patients.filter(p => String(p.nationalId).trim() === nid);
         matches.forEach(p => {
-            if (p.generalNote && p.generalNote.includes('[BLOCKED]')) {
-                p.generalNote = p.generalNote.replace('[BLOCKED] العميل رافض الصرف من الفرع بتاعنا', '').replace('[BLOCKED]', '').trim();
+            if (p.generalNote && p.generalNote.includes('[BLOCKED')) {
+                p.generalNote = String(p.generalNote).replace(/\[BLOCKED(?:\s*@\s*[^\]:]+)?(?::[^\]]*)?\]/gi, '').replace('العميل رافض الصرف من الفرع بتاعنا', '').trim();
             }
         });
 
@@ -5797,9 +5902,9 @@
         <div class="blocked-alert-banner" style="margin-top: 10px;">
             <div style="display: flex; align-items: center; gap: 8px;">
                 <span style="font-size: 18px;">🚫</span>
-                <span>العميل رافض الصرف من الفرع بتاعنا</span>
+                <span>${blockedItem.reason || getBlockReason(blockedItem.nationalId)}</span>
             </div>
-            <span style="font-size: 11px; opacity: 0.85;">${blockedItem.date ? formatFullDate(blockedItem.date) : ''}</span>
+            <span style="font-size: 11px; opacity: 0.9; font-weight: 700;">${blockedItem.date ? '📅 ' + formatFullDate(blockedItem.date) : ''}</span>
         </div>
 
         <div style="padding: 12px; background: #fffdfd; border-radius: 10px; border: 1px dashed #fab1a0; margin: 10px 0; color: #636e72; font-size: 12px;" dir="auto">
@@ -7328,7 +7433,7 @@
             });
         }
 
-        // 6. التحقق من الهويات المحظورة المسجلة بدون كروت
+        // 6. التحقق من الهويات المحظورة المسجلة بدون كروت وترتيب الأحدث بلوك أولاً
         let orphanBlocked = [];
         if (currentFilter === 'blocked' || currentFilter === 'all' || searchTerm) {
             const displayedIds = new Set(filteredPatients.map(p => String(p.nationalId || '').trim()));
@@ -7340,6 +7445,15 @@
                     }
                 }
             });
+        }
+        if (currentFilter === 'blocked') {
+            const getBlkMs = (nid) => {
+                const d = getBlockDate(nid);
+                const ms = d ? new Date(d).getTime() : 0;
+                return isNaN(ms) ? 0 : ms;
+            };
+            filteredPatients.sort((a, b) => getBlkMs(b.nationalId) - getBlkMs(a.nationalId));
+            orphanBlocked.sort((a, b) => (b.date ? new Date(b.date).getTime() : 0) - (a.date ? new Date(a.date).getTime() : 0));
         }
 
         // 7. عرض رسالة "لا توجد نتائج"
@@ -7474,8 +7588,31 @@
                 `;
                 container.appendChild(alarmHeader);
             }
-            filteredPatients.forEach(p => container.appendChild(createPatientCard(p, searchTerm)));
-            orphanBlocked.forEach(b => container.appendChild(createOrphanBlockedCard(b, searchTerm)));
+            if (currentFilter === 'blocked') {
+                const getBlkMs = (nid) => {
+                    const d = getBlockDate(nid);
+                    const ms = d ? new Date(d).getTime() : 0;
+                    return isNaN(ms) ? 0 : ms;
+                };
+                const seenBlockedNids = new Set();
+                const combinedBlocked = [
+                    ...filteredPatients.map(p => ({ type: 'patient', nid: String(p.nationalId || '').trim(), item: p, ms: getBlkMs(p.nationalId) })),
+                    ...orphanBlocked.map(b => ({ type: 'orphan', nid: String(b.nationalId || '').trim(), item: b, ms: b.date ? (new Date(b.date).getTime() || 0) : 0 }))
+                ].sort((a, b) => b.ms - a.ms).filter(entry => {
+                    if (!entry.nid) return true;
+                    if (seenBlockedNids.has(entry.nid)) return false;
+                    seenBlockedNids.add(entry.nid);
+                    return true;
+                });
+                combinedBlocked.forEach(entry => {
+                    container.appendChild(entry.type === 'patient'
+                        ? createPatientCard(entry.item, searchTerm)
+                        : createOrphanBlockedCard(entry.item, searchTerm));
+                });
+            } else {
+                filteredPatients.forEach(p => container.appendChild(createPatientCard(p, searchTerm)));
+                orphanBlocked.forEach(b => container.appendChild(createOrphanBlockedCard(b, searchTerm)));
+            }
         }
     }
     // دالة مساعدة لعمل Highlight للنص
@@ -7927,9 +8064,10 @@
     
     ${isBlocked ? `
     <div class="blocked-alert-banner" dir="auto">
-        <div style="display: flex; align-items: center; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <span style="font-size: 18px;">🚫</span>
-            <span>العميل رافض الصرف من الفرع بتاعنا</span>
+            <span>${getBlockReason(patient.nationalId)}</span>
+            ${getBlockDate(patient.nationalId) ? `<span style="font-size: 11px; opacity: 0.85; font-weight: 700;">• 📅 ${formatFullDate(getBlockDate(patient.nationalId))}</span>` : ''}
         </div>
         <button type="button" class="btn-reveal-blur" onclick="toggleCardReveal('${patient.id}', this); event.stopPropagation();">
             <span class="reveal-icon">👁️</span> <span class="reveal-text">إظهار البيانات</span>
@@ -9819,20 +9957,21 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             return;
         }
 
-        // 2. حالة الهوية موجودة (عرض النتائج مع زر الثلاجة)
+        // 2. حالة الهوية موجودة (عرض النتائج مع زر الثلاجة وبلور البيانات عند الحظر)
         dropdown.innerHTML = results.map(p => {
             const isBlocked = isBlockedNationalId(p.nationalId);
+            const blockReason = isBlocked ? getBlockReason(p.nationalId) : '';
             const rxNumbers = (p.prescriptions && p.prescriptions.length > 0)
                 ? p.prescriptions.map(rx => rx.number).join(' - ')
                 : 'No Rx';
             const hasPhone = p.phoneNumber && p.phoneNumber.trim() !== '';
 
             return `
-    <div class="dispense-result-item" style="${isBlocked ? 'border-right: 4px solid #ef4444; background: #fff8f8;' : ''}">
-        <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+    <div class="dispense-result-item" style="position:relative; ${isBlocked ? 'border: 2px solid #ef4444; background: #fff8f8;' : ''}">
+        <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; position:relative; z-index:2;">
             <div style="display: flex; align-items: center; gap: 8px;">
-                <div class="res-id" style="${isBlocked ? 'color: #d63031;' : ''}">${p.nationalId}</div>
-                ${isBlocked ? '<span style="background: #ef4444; color: white; padding: 2px 8px; border-radius: 6px; font-size: 10px; font-weight: 800;">🚫 رافض الصرف</span>' : ''}
+                <div class="res-id" style="${isBlocked ? 'color: #d63031; font-weight:900;' : ''}">${p.nationalId}</div>
+                ${isBlocked ? `<span style="background: #ef4444; color: white; padding: 2px 8px; border-radius: 6px; font-size: 10px; font-weight: 800;">🚫 محظور</span>` : ''}
             </div>
             
             <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
@@ -9852,24 +9991,35 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             </div>
         </div>
 
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; align-items: center;">
-            <div class="res-name-input-wrapper" style="flex: 1; min-width: 200px;">
-                <span style="font-size: 14px; margin-right: 5px;">👤</span>
-                <input type="text" id="name-input-${p.id}" value="${p.patientName || ''}" 
-                       placeholder="Enter or Edit Name..."
-                       style="border: none; background: transparent; font-size: 13px; font-weight: 700; color: #2d3436; width: 100%; outline: none;">
-            </div>
-            <span class="res-rx-badge">💊 Rx: ${rxNumbers}</span>
-        </div>
+        <div style="position:relative; margin-top: 8px;">
+            <div style="${isBlocked ? 'filter: blur(5px); pointer-events: none; user-select: none; opacity: 0.45;' : ''}">
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                    <div class="res-name-input-wrapper" style="flex: 1; min-width: 200px;">
+                        <span style="font-size: 14px; margin-right: 5px;">👤</span>
+                        <input type="text" id="name-input-${p.id}" value="${p.patientName || ''}" 
+                               placeholder="Enter or Edit Name..."
+                               style="border: none; background: transparent; font-size: 13px; font-weight: 700; color: #2d3436; width: 100%; outline: none;">
+                    </div>
+                    <span class="res-rx-badge">💊 Rx: ${rxNumbers}</span>
+                </div>
 
-        <div style="margin-top: 8px; background: #fcfcfc; padding: 10px; border-radius: 8px; border: 1px solid #f0f0f0; display: flex; align-items: center; gap: 8px;">
-            <span style="font-size: 11px; color: #e67e22; font-weight: bold; white-space: nowrap;">📱 Phone:</span>
-            <input type="text" id="search-phone-${p.id}" value="${p.phoneNumber || ''}" placeholder="05xxxxxxxx" maxlength="10"
-                   style="flex: 1; padding: 6px 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 12px; outline: none; font-weight: bold;">
-            <button onclick="savePhoneFromSearch('${String(p.id)}')" 
-                    style="background:#0984e3; color:white; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:11px; font-weight:bold;">
-                ${hasPhone ? 'Update' : 'Save'}
-            </button>
+                <div style="margin-top: 8px; background: #fcfcfc; padding: 10px; border-radius: 8px; border: 1px solid #f0f0f0; display: flex; align-items: center; gap: 8px;">
+                    <span style="font-size: 11px; color: #e67e22; font-weight: bold; white-space: nowrap;">📱 Phone:</span>
+                    <input type="text" id="search-phone-${p.id}" value="${p.phoneNumber || ''}" placeholder="05xxxxxxxx" maxlength="10"
+                           style="flex: 1; padding: 6px 10px; border: 1px solid #ddd; border-radius: 6px; font-size: 12px; outline: none; font-weight: bold;">
+                    <button onclick="savePhoneFromSearch('${String(p.id)}')" 
+                            style="background:#0984e3; color:white; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:11px; font-weight:bold;">
+                        ${hasPhone ? 'Update' : 'Save'}
+                    </button>
+                </div>
+            </div>
+            ${isBlocked ? `
+            <div dir="auto" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; z-index:3; padding:8px; text-align:center;">
+                <div style="background:rgba(220, 38, 38, 0.94); color:#fff; padding:10px 18px; border-radius:12px; font-weight:900; font-size:14px; box-shadow:0 8px 22px rgba(220,38,38,0.35); border:2px solid #fecaca;">
+                    🚫 ${blockReason}
+                </div>
+            </div>
+            ` : ''}
         </div>
     </div>
     `;
@@ -10142,7 +10292,42 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const colRx = document.getElementById('colSearchRx') ? document.getElementById('colSearchRx').value.toLowerCase().trim() : '';
         const colMobile = document.getElementById('colSearchMobile') ? document.getElementById('colSearchMobile').value.toLowerCase().trim() : '';
 
-        const displayList = dispensingQueue.filter(p => {
+        window.jumpToLastQueueRow = function () {
+        const el = document.getElementById('lastAddedNum');
+        const targetNum = el ? String(el.textContent || '').trim() : '';
+        if (!targetNum || targetNum === '0') return;
+
+        const tbody = document.getElementById('dispensingTableBody');
+        if (!tbody) return;
+
+        const findRow = () => Array.from(tbody.querySelectorAll('tr')).find((tr) => {
+            const cellText = tr.children[2] ? tr.children[2].textContent : '';
+            return cellText.replace(/\s+/g, ' ').includes(targetNum);
+        });
+
+        let row = findRow();
+        if (!row) {
+            ['dispensingSearch', 'colSearchNum', 'colSearchDetails', 'colSearchRx', 'colSearchMobile'].forEach((id) => {
+                const inp = document.getElementById(id);
+                if (inp) inp.value = '';
+            });
+            if (typeof renderDispensingQueue === 'function') renderDispensingQueue();
+            row = findRow();
+        }
+        if (row) {
+            row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const origBg = row.style.background;
+            row.style.transition = 'background 0.3s ease, box-shadow 0.3s ease';
+            row.style.background = '#FEF08A';
+            row.style.boxShadow = 'inset 0 0 0 2px #EAB308';
+            setTimeout(() => {
+                row.style.background = origBg;
+                row.style.boxShadow = '';
+            }, 1800);
+        }
+    };
+
+    const displayList = dispensingQueue.filter(p => {
             const qNum = p.queueNumber ? String(p.queueNumber) : "";
 
             // الفلتر العام
@@ -10224,7 +10409,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 </td>
 
             <td>
-                ${isBlocked ? '<div style="background:#fee2e2; color:#b91c1c; font-size:10px; font-weight:800; padding:2px 6px; border-radius:4px; margin-bottom:3px; display:inline-block;" dir="auto">🚫 رافض الصرف</div><br>' : ''}
+                ${isBlocked ? `<div style="background:#fee2e2; color:#b91c1c; font-size:10px; font-weight:800; padding:2px 6px; border-radius:4px; margin-bottom:3px; display:inline-block;" dir="auto">🚫 ${getBlockReason(p.nationalId)}</div><br>` : ''}
                 <div style="display:flex;align-items:center;gap:4px;">
                     <input type="text" value="${p.nationalId || ''}" 
                            onclick="quickCopyDispenseVal(this.value, 'رقم الهوية', this)"
