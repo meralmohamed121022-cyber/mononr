@@ -1,0 +1,8 @@
+{
+  "name": "MONO TRANSFERS — تنقلات الصيدليات",
+  "short_name": "MONO Transfers",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#F4F1EA",
+  "theme_color": "#D94E28"
+}
