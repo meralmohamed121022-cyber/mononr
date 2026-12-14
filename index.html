@@ -7208,17 +7208,28 @@
         const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
         const nextWeekEnd = todayStart + (7 * 24 * 60 * 60 * 1000);
 
-        // 2. الحصول على القائمة المفلترة حسب الحالة
-        let filteredPatients = patients.filter(p => {
+        // 2. الحصول على القائمة المفلترة حسب الحالة (عند وجود بحث نصي نشمل طابور الصرف وكل التواريخ)
+        const pool = searchTerm
+            ? (() => {
+                const seenIds = new Set(patients.map(x => String(x.id)));
+                const extraQueue = (dispensingQueue || []).filter(q => !seenIds.has(String(q.id)));
+                return [...patients, ...extraQueue];
+            })()
+            : patients;
+
+        let filteredPatients = pool.filter(p => {
             const notInQueue = p.inQueue !== true;
             const hasValidPrescriptions = (p.prescriptions && p.prescriptions.length > 0 && p.prescriptions[0].number && p.prescriptions[0].number.trim() !== "");
 
-            // السماح برؤية الكارت حتى لو معندوش وصفة، بشرط ميكونش في الطابور
-            if (!notInQueue) return false;
+            // عند عدم وجود بحث، نخفي الموجودين في طابور الصرف
+            if (!searchTerm && !notInQueue) return false;
 
             // يجب أن يحتوي المريض على بيانات أساسية ليعتبر كارت صحيح
             const hasBasicInfo = p.nationalId || p.patientName || p.scannerCode || hasValidPrescriptions;
             if (!hasBasicInfo) return false;
+
+            // عند البحث النصي (مثل رقم الهوية أو الجوال)، نبحث في كل الكروت بغض النظر عن التاريخ أو الطابور
+            if (searchTerm) return true;
 
             if (!p.nextRefillDate) return currentFilter === 'all' || currentFilter === 'imported';
 
@@ -7287,11 +7298,20 @@
             });
         }
 
-        // 5. تطبيق محرك البحث Fuse
-        if (fuse && searchTerm) {
-            let fuseResults = fuse.search(searchTerm);
-            let searchIds = fuseResults.map(r => r.item.id);
-            filteredPatients = filteredPatients.filter(p => searchIds.includes(p.id));
+        // 5. تطبيق محرك البحث Fuse + مطابقة مباشرة للهوية والجوال والطابور
+        if (searchTerm) {
+            const qLow = searchTerm.toLowerCase();
+            const fuseIds = fuse ? new Set(fuse.search(searchTerm).map(r => String(r.item.id))) : new Set();
+            filteredPatients = filteredPatients.filter(p => {
+                if (fuseIds.has(String(p.id))) return true;
+                if (String(p.nationalId || '').toLowerCase().includes(qLow)) return true;
+                if (String(p.patientName || '').toLowerCase().includes(qLow)) return true;
+                if (String(p.phoneNumber || '').toLowerCase().includes(qLow)) return true;
+                if (String(p.scannerCode || '').toLowerCase().includes(qLow)) return true;
+                if (String(p.queueNumber || '') === qLow) return true;
+                if (Array.isArray(p.prescriptions) && p.prescriptions.some(rx => String(rx.number || '').toLowerCase().includes(qLow))) return true;
+                return false;
+            });
             filteredPatients.sort((a, b) => {
                 if (currentFilter === 'alarm') {
                     const timeA = a.sensor_reminder ? new Date(a.sensor_reminder).getTime() : Infinity;
@@ -7352,6 +7372,20 @@
         }
 
         // 8. العرض النهائي
+        if (searchTerm) {
+            const queuedMatches = filteredPatients.filter(p => p.inQueue === true);
+            if (queuedMatches.length > 0) {
+                const qBanner = document.createElement('div');
+                qBanner.style.cssText = 'margin-bottom:12px;padding:12px 14px;border-radius:12px;background:#ecfdf5;border:1.5px solid #10b981;color:#065f46;display:flex;flex-direction:column;gap:8px;direction:rtl;';
+                qBanner.innerHTML = queuedMatches.map(qm => `
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                        <span style="font-weight:800;font-size:13px;">💊 موجود حالياً في <span dir="ltr">Dispensed</span> — هوية: <b dir="ltr">${qm.nationalId || '-'}</b> · رقم الانتظار: <b dir="ltr">#${qm.queueNumber || '-'}</b></span>
+                        <button type="button" onclick="switchTab('dispensed'); setTimeout(() => { const el = document.getElementById('queue-row-${qm.id}'); if(el){ el.scrollIntoView({behavior:'smooth',block:'center'}); el.style.boxShadow='0 0 0 3px #10b981'; setTimeout(()=>el.style.boxShadow='',2000); } }, 150);" style="background:#10b981;color:#fff;border:none;border-radius:8px;padding:6px 12px;font-weight:800;font-size:12px;cursor:pointer;">الانتقال لطابور الصرف ↗</button>
+                    </div>
+                `).join('');
+                container.appendChild(qBanner);
+            }
+        }
         if (currentFilter === 'imported' && !searchTerm && !dateFilterActive) {
             const batches = {};
             filteredPatients.forEach(p => {
