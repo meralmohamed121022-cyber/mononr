@@ -5544,7 +5544,7 @@
         if (mDated && mDated[2]) return mDated[2].trim();
         const m = s.match(/\[BLOCKED:\s*([^\]]+)\]/i);
         if (m && m[1]) return m[1].trim();
-        const cleaned = s.replace(/\[BLOCKED(?:\s*@\s*[^\]:]+)?(?::[^\]]*)?\]/gi, '').replace(/\b(Auto-Imported|RE-IMPORTED|PULL)\b/gi, '').trim();
+        const cleaned = s.replace(/\[BLOCKED(?:\s*@\s*[^\]:]+)?(?::[^\]]*)?\]/gi, '').replace(/\b(Auto-Imported|RE-IMPORTED|PULL|ACTIVE)\b[,\s]*/gi, '').replace(/^[,،\s]+|[,،\s]+$/g, '').trim();
         return cleaned || 'العميل رافض الصرف من الفرع بتاعنا';
     }
 
@@ -8270,9 +8270,16 @@
 
         const totalCount = validPatients.length;
 
-        // تحديث عدد المحظورين
-        const blockedCount = validPatients.filter(p => isBlockedNationalId(p.nationalId)).length +
-            blockedPatientsList.filter(b => !validPatients.some(p => String(p.nationalId).trim() === String(b.nationalId).trim())).length;
+        // تحديث عدد المحظورين (حسب الهويات الفريدة بدون تكرار)
+        const uniqueBlockedNids = new Set();
+        validPatients.forEach(p => {
+            if (isBlockedNationalId(p.nationalId)) uniqueBlockedNids.add(String(p.nationalId).trim());
+        });
+        blockedPatientsList.forEach(b => {
+            const bn = String(b.nationalId || '').trim();
+            if (bn) uniqueBlockedNids.add(bn);
+        });
+        const blockedCount = uniqueBlockedNids.size;
         const elBlocked = document.getElementById('blockedFilterCount');
         if (elBlocked) elBlocked.innerText = blockedCount;
 
