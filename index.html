@@ -562,11 +562,11 @@
         }
         
         .modal-box.modal-print-wide {
-            max-width: 860px;
-            width: 95%;
-            padding: 18px 22px;
-            margin-top: -6vh;
-            max-height: 88vh;
+            max-width: 1060px;
+            width: 95vw;
+            padding: 20px 26px;
+            margin-top: -3vh;
+            max-height: 92vh;
             overflow-y: auto;
         }
 
@@ -12988,32 +12988,104 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const isInvoice = (activeType === 'invoice');
 
         const defaultPharmName = (currentUser && (currentUser.pharmacy_name || currentUser.pharmacy_code)) 
-            ? (currentUser.pharmacy_name || ('صيدلية ' + currentUser.pharmacy_code)) 
-            : (localStorage.getItem('mono_pharmacy_name') || 'صيدلية الدواء 66');
+            ? (currentUser.pharmacy_name || ('Pharmacy ' + currentUser.pharmacy_code)) 
+            : (localStorage.getItem('mono_pharmacy_name') || 'Pharmacy PH66');
+
+        const rawPhCode = (currentUser && currentUser.pharmacy_code)
+            ? String(currentUser.pharmacy_code).trim()
+            : (defaultPharmName.match(/\d+/) ? defaultPharmName.match(/\d+/)[0] : '66');
+        const fromPhLabel = /^PH/i.test(rawPhCode) ? rawPhCode.toUpperCase() : ('PH' + rawPhCode);
 
         const modalContent = `
             <div style="padding: 0;" dir="rtl">
-                <div class="modal-print-grid" style="display: grid; grid-template-columns: 1.1fr 1fr; gap: 14px; align-items: start;">
+                <div class="modal-print-grid" style="display: grid; grid-template-columns: 1.25fr 0.95fr; gap: 22px; align-items: start;">
                     
                     <!-- العمود الأيمن: إدخال النص والخيارات ونوع الطابعة -->
-                    <div style="display: flex; flex-direction: column; gap: 10px;">
+                    <div style="display: flex; flex-direction: column; gap: 12px;">
                         
-                        <!-- أزرار اختيار الطابعة -->
-                        <div style="display: flex; gap: 8px;">
+                        <!-- أزرار اختيار الطابعة + وضع الملصق -->
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                             <button type="button" id="writeBtnPrinterWasfaty" onclick="selectWritePrinter('wasfaty')" 
-                                    style="flex: 1; padding: 9px 10px; border: ${!isInvoice ? '2.5px solid #0284c7' : '1.5px solid #cbd5e1'}; background: ${!isInvoice ? '#e0f2fe' : '#f8fafc'}; color: ${!isInvoice ? '#0369a1' : '#64748b'}; border-radius: 10px; font-weight: 900; font-size: 12.5px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; box-shadow: ${!isInvoice ? '0 2px 8px rgba(2,132,199,0.25)' : 'none'}; transition: all 0.2s;">
-                                <span>🏷️ طابعة وصفتي</span>
-                                <span style="font-size: 10px; opacity: 0.8;">(3x2 بوصة)</span>
+                                    style="flex: 1; padding: 9px 10px; border: ${!isInvoice ? '2px solid #0284c7' : '1.5px solid #cbd5e1'}; background: ${!isInvoice ? '#e0f2fe' : '#f8fafc'}; color: ${!isInvoice ? '#0369a1' : '#64748b'}; border-radius: 10px; font-weight: 800; font-size: 12.5px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
+                                <span>🏷️ طابعة وصفتي (3x2)</span>
                             </button>
                             <button type="button" id="writeBtnPrinterInvoice" onclick="selectWritePrinter('invoice')" 
-                                    style="flex: 1; padding: 9px 10px; border: ${isInvoice ? '2.5px solid #0d9488' : '1.5px solid #cbd5e1'}; background: ${isInvoice ? '#ccfbf1' : '#f8fafc'}; color: ${isInvoice ? '#0f766e' : '#64748b'}; border-radius: 10px; font-weight: 900; font-size: 12.5px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; box-shadow: ${isInvoice ? '0 2px 8px rgba(13,148,136,0.25)' : 'none'}; transition: all 0.2s;">
-                                <span>🧾 طابعة الفواتير</span>
-                                <span style="font-size: 10px; opacity: 0.8;">(80mm)</span>
+                                    style="flex: 1; padding: 9px 10px; border: ${isInvoice ? '2px solid #0d9488' : '1.5px solid #cbd5e1'}; background: ${isInvoice ? '#ccfbf1' : '#f8fafc'}; color: ${isInvoice ? '#0f766e' : '#64748b'}; border-radius: 10px; font-weight: 800; font-size: 12.5px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
+                                <span>🧾 طابعة الفواتير (80mm)</span>
                             </button>
                         </div>
 
-                        <!-- صندوق كتابة النصوص أو الأرقام -->
-                        <div>
+                        <!-- وضع التحويل بين الصيدليات (From / To / OTP بالإنجليزي) -->
+                        <div style="background: linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%); border: 1.5px solid #c7d2fe; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                                <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 900; color: #312e81; cursor: pointer;">
+                                    <input type="checkbox" id="writeTransferMode" onchange="toggleWriteTransferMode()" style="width: 16px; height: 16px; accent-color: #4f46e5; cursor: pointer;">
+                                    <span>📦 Transaction Label (From → To + OTP)</span>
+                                </label>
+                                <span style="font-size: 10.5px; font-weight: 700; color: #4338ca; background: #e0e7ff; padding: 2px 8px; border-radius: 999px;">English Label</span>
+                            </div>
+                            <div id="writeTransferFields" style="display: none; grid-template-columns: 1fr 1fr 1fr; gap: 10px;" dir="ltr">
+                                <div>
+                                    <label style="font-size: 11px; font-weight: 800; color: #475569; display: block; margin-bottom: 3px;">From Pharmacy</label>
+                                    <input type="text" id="writeFromPh" value="${fromPhLabel}" oninput="updateWritePrintPreview()"
+                                           style="width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1.5px solid #a5b4fc; border-radius: 8px; font-size: 13px; font-weight: 800; background: #eef2ff; color: #312e81; text-align: center;">
+                                </div>
+                                <div>
+                                    <label style="font-size: 11px; font-weight: 800; color: #475569; display: block; margin-bottom: 3px;">To Pharmacy</label>
+                                    <input type="text" id="writeToPh" placeholder="e.g. 443" oninput="updateWritePrintPreview()"
+                                           style="width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13px; font-weight: 800; background: #fff; text-align: center;">
+                                </div>
+                                <div>
+                                    <label style="font-size: 11px; font-weight: 800; color: #475569; display: block; margin-bottom: 3px;">OTP</label>
+                                    <input type="text" id="writeTransferOtp" placeholder="e.g. 6666" oninput="updateWritePrintPreview()"
+                                           style="width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13px; font-weight: 900; background: #fff; color: #0f766e; text-align: center;">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- وضع Near Expiry (شهر + سنة + رقم الصيدلية بالإنجليزي) -->
+                        <div style="background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%); border: 1.5px solid #fcd34d; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                                <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 900; color: #92400e; cursor: pointer;">
+                                    <input type="checkbox" id="writeNearExpiryMode" onchange="toggleWriteNearExpiryMode()" style="width: 16px; height: 16px; accent-color: #d97706; cursor: pointer;">
+                                    <span>⏳ Near Expiry Label (Month / Year)</span>
+                                </label>
+                                <span style="font-size: 10.5px; font-weight: 700; color: #b45309; background: #fde68a; padding: 2px 8px; border-radius: 999px;">English Label</span>
+                            </div>
+                            <div id="writeNearExpiryFields" style="display: none; grid-template-columns: 1fr 1fr 1fr; gap: 10px;" dir="ltr">
+                                <div>
+                                    <label style="font-size: 11px; font-weight: 800; color: #78350f; display: block; margin-bottom: 3px;">Pharmacy</label>
+                                    <input type="text" id="writeExpiryPh" value="${fromPhLabel}" oninput="updateWritePrintPreview()"
+                                           style="width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1.5px solid #fbbf24; border-radius: 8px; font-size: 13px; font-weight: 800; background: #fef3c7; color: #78350f; text-align: center;">
+                                </div>
+                                <div>
+                                    <label style="font-size: 11px; font-weight: 800; color: #78350f; display: block; margin-bottom: 3px;">Month</label>
+                                    <select id="writeExpiryMonth" onchange="updateWritePrintPreview()"
+                                            style="width: 100%; box-sizing: border-box; padding: 7px 8px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13px; font-weight: 800; background: #fff; text-align: center;">
+                                        <option value="01 (JAN)">01 - JAN</option>
+                                        <option value="02 (FEB)">02 - FEB</option>
+                                        <option value="03 (MAR)">03 - MAR</option>
+                                        <option value="04 (APR)">04 - APR</option>
+                                        <option value="05 (MAY)">05 - MAY</option>
+                                        <option value="06 (JUN)">06 - JUN</option>
+                                        <option value="07 (JUL)">07 - JUL</option>
+                                        <option value="08 (AUG)">08 - AUG</option>
+                                        <option value="09 (SEP)">09 - SEP</option>
+                                        <option value="10 (OCT)">10 - OCT</option>
+                                        <option value="11 (NOV)">11 - NOV</option>
+                                        <option value="12 (DEC)">12 - DEC</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="font-size: 11px; font-weight: 800; color: #78350f; display: block; margin-bottom: 3px;">Year</label>
+                                    <input type="number" id="writeExpiryYear" value="${new Date().getFullYear() + 1}" min="2024" max="2040" oninput="updateWritePrintPreview()"
+                                           style="width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 13px; font-weight: 900; background: #fff; text-align: center;">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- صندوق كتابة النصوص أو الأرقام الحر -->
+                        <div id="writeFreeTextBox">
                             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
                                 <label style="font-size: 12px; font-weight: 800; color: #1e293b;">✍️ النص أو الأرقام المطلوب طباعتها:</label>
                                 <span style="font-size: 10.5px; color: #64748b;">(أرقام وصفات، هويات، تعليمات، إلخ)</span>
@@ -13066,8 +13138,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
                             <!-- أزرار التحكم في إظهار الباركود والعناصر -->
                             <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 4px; border-top: 1px dashed #e2e8f0;">
-                                <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 900; color: #0f172a; cursor: pointer; background: #e0f2fe; padding: 4px 9px; border-radius: 6px; border: 1.5px solid #0284c7;">
-                                    <input type="checkbox" id="writeShowBarcode" onchange="updateWritePrintPreview()" checked style="width: 15px; height: 15px; accent-color: #0284c7; cursor: pointer;">
+                                <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 900; color: #0f172a; cursor: pointer; background: #f1f5f9; padding: 4px 9px; border-radius: 6px; border: 1.5px solid #94a3b8;">
+                                    <input type="checkbox" id="writeShowBarcode" onchange="updateWritePrintPreview()" style="width: 15px; height: 15px; accent-color: #0284c7; cursor: pointer;">
                                     <span>🏷️ إظهار الباركود</span>
                                 </label>
                                 <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 800; color: #334155; cursor: pointer;">
@@ -13129,7 +13201,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         `;
 
         showModal(
-            '<span style="color: #0f172a; display: flex; align-items: center; gap: 7px; font-weight: 900; font-size: 16px;">✍️ رايت (Write) - طباعة نصوص وأرقام وباركود</span>',
+            '<span style="color: #0f172a; display: flex; align-items: center; gap: 7px; font-weight: 900; font-size: 16px;">✍️ Write — طباعة الملصقات والنصوص</span>',
             modalContent,
             '',
             'modal-print-wide'
@@ -13193,20 +13265,96 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         updateWritePrintPreview();
     }
 
+    function toggleWriteTransferMode() {
+        const on = document.getElementById('writeTransferMode')?.checked;
+        if (on && document.getElementById('writeNearExpiryMode')) {
+            document.getElementById('writeNearExpiryMode').checked = false;
+            document.getElementById('writeNearExpiryFields').style.display = 'none';
+        }
+        const fields = document.getElementById('writeTransferFields');
+        const freeBox = document.getElementById('writeFreeTextBox');
+        if (fields) fields.style.display = on ? 'grid' : 'none';
+        if (freeBox) freeBox.style.display = on ? 'none' : 'block';
+        updateWritePrintPreview();
+    }
+    window.toggleWriteTransferMode = toggleWriteTransferMode;
+
+    function toggleWriteNearExpiryMode() {
+        const on = document.getElementById('writeNearExpiryMode')?.checked;
+        if (on && document.getElementById('writeTransferMode')) {
+            document.getElementById('writeTransferMode').checked = false;
+            document.getElementById('writeTransferFields').style.display = 'none';
+        }
+        const fields = document.getElementById('writeNearExpiryFields');
+        const freeBox = document.getElementById('writeFreeTextBox');
+        if (fields) fields.style.display = on ? 'grid' : 'none';
+        if (freeBox) freeBox.style.display = on ? 'none' : 'block';
+        updateWritePrintPreview();
+    }
+    window.toggleWriteNearExpiryMode = toggleWriteNearExpiryMode;
+
+    function buildTransferLabelHtml(fromPh, toPh, otp, dateStr, showDate, isPrint = false) {
+        const f = String(fromPh || 'PH66').trim();
+        const t = String(toPh || '---').trim();
+        const o = String(otp || '----').trim();
+        const w = isPrint ? '100%' : '295px';
+        const h = isPrint ? '100%' : '195px';
+        return `
+            <div style="width:${w};height:${h};background:#fff;border:2px solid #0f172a;border-radius:8px;box-sizing:border-box;padding:8px 10px;display:flex;flex-direction:column;justify-content:space-between;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#0f172a;" dir="ltr">
+                <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1.5px solid #0f172a;padding-bottom:4px;">
+                    <span style="font-size:10px;font-weight:900;letter-spacing:1.2px;">MONO TRANSACTION</span>
+                    ${showDate ? `<span style="font-size:9px;font-weight:700;color:#334155;">${dateStr}</span>` : ''}
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;">
+                    <div style="flex:1;border:1.5px solid #0f172a;border-radius:6px;padding:4px 6px;text-align:center;background:#f8fafc;">
+                        <div style="font-size:8px;font-weight:800;color:#475569;letter-spacing:0.6px;">FROM</div>
+                        <div style="font-size:15px;font-weight:900;color:#0f172a;">${f}</div>
+                    </div>
+                    <div style="font-size:16px;font-weight:900;">➔</div>
+                    <div style="flex:1;border:1.5px solid #0f172a;border-radius:6px;padding:4px 6px;text-align:center;background:#f8fafc;">
+                        <div style="font-size:8px;font-weight:800;color:#475569;letter-spacing:0.6px;">TO</div>
+                        <div style="font-size:15px;font-weight:900;color:#0f172a;">${t}</div>
+                    </div>
+                </div>
+                <div style="border:2px dashed #0f172a;border-radius:8px;padding:5px 8px;text-align:center;margin:4px 0;background:#f1f5f9;">
+                    <div style="font-size:9px;font-weight:800;letter-spacing:1.2px;color:#334155;">DELIVERY OTP</div>
+                    <div style="font-size:28px;font-weight:900;letter-spacing:3px;line-height:1.1;color:#000;">${o}</div>
+                </div>
+            </div>
+        `;
+    }
+
+    function buildNearExpiryLabelHtml(ph, monthStr, yearStr, dateStr, showDate, isPrint = false) {
+        const p = String(ph || 'PH66').trim();
+        const m = String(monthStr || '01').trim();
+        const y = String(yearStr || new Date().getFullYear() + 1).trim();
+        const w = isPrint ? '100%' : '295px';
+        const h = isPrint ? '100%' : '195px';
+        return `
+            <div style="width:${w};height:${h};background:#fff;border:2px solid #0f172a;border-radius:8px;box-sizing:border-box;padding:8px 10px;display:flex;flex-direction:column;justify-content:space-between;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#0f172a;" dir="ltr">
+                <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1.5px solid #0f172a;padding-bottom:4px;">
+                    <span style="font-size:11px;font-weight:900;letter-spacing:0.8px;">${p}</span>
+                    ${showDate ? `<span style="font-size:9px;font-weight:700;color:#334155;">${dateStr}</span>` : ''}
+                </div>
+                <div style="text-align:center;background:#0f172a;color:#fff;padding:4px 8px;border-radius:6px;font-size:12px;font-weight:900;letter-spacing:1.5px;margin-top:4px;">
+                    ⚠️ NEAR EXPIRY
+                </div>
+                <div style="border:2px dashed #0f172a;border-radius:8px;padding:7px 8px;text-align:center;margin:4px 0;background:#f8fafc;">
+                    <div style="font-size:9px;font-weight:800;letter-spacing:1px;color:#475569;">EXPIRY DATE</div>
+                    <div style="font-size:24px;font-weight:900;letter-spacing:1px;line-height:1.15;color:#000;">${m} / ${y}</div>
+                </div>
+            </div>
+        `;
+    }
+
     function updateWritePrintPreview() {
         const previewContainer = document.getElementById('writeLivePreviewContainer');
         if (!previewContainer) return;
 
         const isInvoice = (window.currentWritePrinter === 'invoice');
-        const text = document.getElementById('writeTextInput')?.value || '';
-        const title = document.getElementById('writeTitleInput')?.value || '';
-        const barcodeVal = document.getElementById('writeBarcodeVal')?.value || '';
-        const showBarcode = document.getElementById('writeShowBarcode')?.checked ?? true;
-        const enableBarcode = document.getElementById('writeEnableBarcode')?.checked ?? true;
-        const showTitle = document.getElementById('writeShowTitle')?.checked ?? true;
+        const isTransfer = document.getElementById('writeTransferMode')?.checked;
+        const isNearExpiry = document.getElementById('writeNearExpiryMode')?.checked;
         const showDate = document.getElementById('writeShowDate')?.checked ?? true;
-        const fontSizePx = (document.getElementById('writeFontSizeNum')?.value || 22) + 'px';
-        const textAlign = document.getElementById('writeTextAlign')?.value || 'center';
 
         const now = new Date();
         const dNum = String(now.getDate()).padStart(2, '0');
@@ -13214,6 +13362,30 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const yNum = now.getFullYear();
         const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
         const dateStr = `${dNum}-${mName}-${yNum} ${timeStr}`;
+
+        if (isTransfer) {
+            const fromPh = document.getElementById('writeFromPh')?.value || '';
+            const toPh = document.getElementById('writeToPh')?.value || '';
+            const otp = document.getElementById('writeTransferOtp')?.value || '';
+            previewContainer.innerHTML = buildTransferLabelHtml(fromPh, toPh, otp, dateStr, showDate, false);
+            return;
+        }
+        if (isNearExpiry) {
+            const ph = document.getElementById('writeExpiryPh')?.value || '';
+            const mo = document.getElementById('writeExpiryMonth')?.value || '';
+            const yr = document.getElementById('writeExpiryYear')?.value || '';
+            previewContainer.innerHTML = buildNearExpiryLabelHtml(ph, mo, yr, dateStr, showDate, false);
+            return;
+        }
+
+        const text = document.getElementById('writeTextInput')?.value || '';
+        const title = document.getElementById('writeTitleInput')?.value || '';
+        const barcodeVal = document.getElementById('writeBarcodeVal')?.value || '';
+        const showBarcode = document.getElementById('writeShowBarcode')?.checked ?? false;
+        const enableBarcode = document.getElementById('writeEnableBarcode')?.checked ?? true;
+        const showTitle = document.getElementById('writeShowTitle')?.checked ?? true;
+        const fontSizePx = (document.getElementById('writeFontSizeNum')?.value || 22) + 'px';
+        const textAlign = document.getElementById('writeTextAlign')?.value || 'center';
 
         // توليد باركود تلقائي فقط إذا كان خيار إظهار الباركود مفعلاً
         let barcodeSvg = '';
@@ -13295,8 +13467,10 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     }
 
     function executeWritePrint() {
+        const isTransfer = document.getElementById('writeTransferMode')?.checked;
+        const isNearExpiry = document.getElementById('writeNearExpiryMode')?.checked;
         const text = document.getElementById('writeTextInput')?.value || '';
-        if (!text.trim()) {
+        if (!isTransfer && !isNearExpiry && !text.trim()) {
             showToast('⚠️ يرجى كتابة أي نص أو أرقام أولاً للطباعة');
             return;
         }
@@ -13304,7 +13478,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const isInvoice = (window.currentWritePrinter === 'invoice');
         const title = document.getElementById('writeTitleInput')?.value || '';
         const barcodeVal = document.getElementById('writeBarcodeVal')?.value || '';
-        const showBarcode = document.getElementById('writeShowBarcode')?.checked ?? true;
+        const showBarcode = document.getElementById('writeShowBarcode')?.checked ?? false;
         const enableBarcode = document.getElementById('writeEnableBarcode')?.checked ?? true;
         const showTitle = document.getElementById('writeShowTitle')?.checked ?? true;
         const showDate = document.getElementById('writeShowDate')?.checked ?? true;
@@ -13359,7 +13533,26 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
         let printHtml = '';
 
-        if (!isInvoice) {
+        if ((isTransfer || isNearExpiry) && !isInvoice) {
+            const innerCard = isTransfer
+                ? buildTransferLabelHtml(
+                    document.getElementById('writeFromPh')?.value || '',
+                    document.getElementById('writeToPh')?.value || '',
+                    document.getElementById('writeTransferOtp')?.value || '',
+                    dateStr,
+                    showDate,
+                    true
+                  )
+                : buildNearExpiryLabelHtml(
+                    document.getElementById('writeExpiryPh')?.value || '',
+                    document.getElementById('writeExpiryMonth')?.value || '',
+                    document.getElementById('writeExpiryYear')?.value || '',
+                    dateStr,
+                    showDate,
+                    true
+                  );
+            printHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>MONO Label</title><style>@page{size:3in 2in;margin:0;}*{box-sizing:border-box;margin:0;padding:0;}html,body{width:3in;height:2in;padding:3px;background:#fff;}</style></head><body>${innerCard}</body></html>`;
+        } else if (!isInvoice) {
             // طباعة وصفتي (3x2 بوصة)
             printHtml = `
             <!DOCTYPE html>
