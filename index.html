@@ -11689,6 +11689,10 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
         return `
         <div class="label-body" style="position: relative; overflow: hidden;">
+            ${d.isMixed ? `
+                <div style="position: absolute; bottom: 0; right: 0; width: 42px; height: 42px; background: linear-gradient(135deg, transparent 50%, #000 50%); z-index: 5; pointer-events: none;"></div>
+                <div style="position: absolute; bottom: 0; left: 0; width: 42px; height: 42px; background: linear-gradient(225deg, transparent 50%, #000 50%); z-index: 5; pointer-events: none;"></div>
+            ` : ''}
             ${d.showDeliveryWatermark ? `
             <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0; overflow: hidden;">
                 <span style="font-size: 42px; font-weight: 900; color: rgba(0, 0, 0, 0.13); transform: rotate(-22deg); letter-spacing: 2px; user-select: none;">توصيل</span>
@@ -11722,16 +11726,15 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 ` : ''}
             </div>
 
-            <!-- Middle Row: Big Queue Number in Center + Queue Barcode on Side -->
-            <div style="position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 2px 6px; margin: 3px 0;">
-                <!-- Queue Barcode on Side (Left) -->
-                <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 60px; background: #fff; padding: 1px 2px; border-radius: 2px;">
-                    ${queueSvg}
-                </div>
-
-                <!-- Big Bold Queue Number in Center -->
+            <!-- Middle Row: Star Mark for Mix (where Queue Barcode was) + Big Bold Queue Number Centered -->
+            <div style="position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 2px 6px; margin: 3px 0;">
+                ${d.isMixed ? `
+                <div style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;">
+                    <span style="font-size: 32px; color: #000; line-height: 1;">★</span>
+                    <span style="font-size: 7.5px; font-weight: 900; letter-spacing: 0.8px; color: #000;">MIX</span>
+                </div>` : ''}
                 <div style="flex: 1; text-align: center;">
-                    <div style="font-size: 54px; font-weight: 900; line-height: 1; font-family: Impact, 'Arial Black', -apple-system, sans-serif; letter-spacing: 1px; color: #000;">
+                    <div style="font-size: 56px; font-weight: 900; line-height: 1; font-family: Impact, 'Arial Black', -apple-system, sans-serif; letter-spacing: 1px; color: #000;">
                         ${queueNum}
                     </div>
                 </div>
@@ -11897,10 +11900,13 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 </div>
 
                 <!-- Middle Row: Big Queue Number in Center + Queue Barcode on Side -->
-                <div style="position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 2px 4px; margin: 2px 0;">
-                    <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 60px; background: #fff; padding: 1px 2px; border-radius: 2px;">
-                        ${d.queueSvg}
-                    </div>
+                <div style="position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 2px 4px; margin: 2px 0;">
+                    <div style="display: none;"></div>
+                    ${d.isMixed ? `
+                    <div style="position: absolute; left: 8px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;">
+                        <span style="font-size: 28px; color: #000; line-height: 1;">★</span>
+                        <span style="font-size: 7px; font-weight: 900; letter-spacing: 0.8px; color: #000;">MIX</span>
+                    </div>` : ''}
                     <div style="flex: 1; text-align: center;">
                         <div style="font-size: 50px; font-weight: 900; line-height: 1; font-family: Impact, 'Arial Black', sans-serif; letter-spacing: 1px; color: #000;">
                             ${d.queueNum}
@@ -11913,6 +11919,10 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     <div style="font-size: 7.5px; font-weight: 900; line-height: 1; letter-spacing: 0.5px; margin-bottom: 2px;">رقم الهوية (NATIONAL ID)</div>
                     <div>${d.idSvg}</div>
                 </div>
+                ${d.isMixed ? `
+                    <div style="position: absolute; bottom: 0; right: 0; width: 40px; height: 40px; background: linear-gradient(135deg, transparent 50%, #000 50%); z-index: 5; pointer-events: none;"></div>
+                    <div style="position: absolute; bottom: 0; left: 0; width: 40px; height: 40px; background: linear-gradient(225deg, transparent 50%, #000 50%); z-index: 5; pointer-events: none;"></div>
+                ` : ''}
             </div>
         </div>
         `;
@@ -12029,6 +12039,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const idSvg = nationalId ? generateCode128Svg(nationalId, { width: 1.25, height: 28, fontSize: 9 }) : '<div style="font-size:9px; color:#888; padding:3px;">لا يوجد رقم هوية</div>';
         const queueSvg = (queueNum && queueNum !== '---') ? generateCode128Svg(String(queueNum), { width: 0.85, height: 20, showText: false }) : '';
 
+        const isMixedInit = (p.cardColor === 'purple');
         window.currentPrintLabelData = {
             queueNum,
             patientName,
@@ -12042,7 +12053,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             idSvg,
             drugs: p.drugs || [],
             isDelivery: false,
-            showDeliveryWatermark: false
+            showDeliveryWatermark: false,
+            isMixed: isMixedInit
         };
 
         const esc = (v) => String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -12119,17 +12131,22 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                             </div>
                         </div>
 
-                        <!-- خيارات التوصيل والعلامة المائية -->
-                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                        <!-- خيارات التوصيل والعلامة المائية والميكس -->
+                        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;">
                             <button type="button" id="btnTogglePrintDelivery" onclick="togglePrintDelivery()"
-                                    style="padding: 8px 6px; border-radius: 9px; cursor: pointer; font-size: 12px; font-weight: 900; border: 1.5px solid #cbd5e1; background: #ffffff; color: #475569; display: flex; align-items: center; justify-content: center; gap: 5px; transition: all 0.15s;">
+                                    style="padding: 8px 4px; border-radius: 9px; cursor: pointer; font-size: 11.5px; font-weight: 900; border: 1.5px solid #cbd5e1; background: #ffffff; color: #475569; display: flex; align-items: center; justify-content: center; gap: 4px; transition: all 0.15s;">
                                 <span>🚚</span>
                                 <span id="lblTogglePrintDelivery">توصيل: لا</span>
                             </button>
                             <button type="button" id="btnTogglePrintWatermark" onclick="togglePrintDeliveryWatermark()"
-                                    style="padding: 8px 6px; border-radius: 9px; cursor: pointer; font-size: 12px; font-weight: 900; border: 1.5px solid #cbd5e1; background: #ffffff; color: #475569; display: flex; align-items: center; justify-content: center; gap: 5px; transition: all 0.15s;">
+                                    style="padding: 8px 4px; border-radius: 9px; cursor: pointer; font-size: 11.5px; font-weight: 900; border: 1.5px solid #cbd5e1; background: #ffffff; color: #475569; display: flex; align-items: center; justify-content: center; gap: 4px; transition: all 0.15s;">
                                 <span>💧</span>
-                                <span id="lblTogglePrintWatermark">ووترمارك توصيل: لا</span>
+                                <span id="lblTogglePrintWatermark">ووترمارك: لا</span>
+                            </button>
+                            <button type="button" id="btnTogglePrintMix" onclick="togglePrintMix()"
+                                    style="padding: 8px 4px; border-radius: 9px; cursor: pointer; font-size: 11.5px; font-weight: 900; border: 1.5px solid ${isMixedInit ? '#7c3aed' : '#cbd5e1'}; background: ${isMixedInit ? '#f3e8ff' : '#ffffff'}; color: ${isMixedInit ? '#6b21a8' : '#475569'}; display: flex; align-items: center; justify-content: center; gap: 4px; transition: all 0.15s;">
+                                <span>🟣</span>
+                                <span id="lblTogglePrintMix">${isMixedInit ? 'ميكس: نعم ✓' : 'ميكس: لا'}</span>
                             </button>
                         </div>
 
@@ -12253,6 +12270,23 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         refreshPrintModalPreview();
     }
 
+    function togglePrintMix() {
+        const d = window.currentPrintLabelData;
+        if (!d) return;
+        d.isMixed = !d.isMixed;
+
+        const btn = document.getElementById('btnTogglePrintMix');
+        const lbl = document.getElementById('lblTogglePrintMix');
+        if (btn && lbl) {
+            btn.style.background = d.isMixed ? '#f3e8ff' : '#ffffff';
+            btn.style.borderColor = d.isMixed ? '#7c3aed' : '#cbd5e1';
+            btn.style.color = d.isMixed ? '#6b21a8' : '#475569';
+            lbl.textContent = d.isMixed ? 'ميكس: نعم ✓' : 'ميكس: لا';
+        }
+        refreshPrintModalPreview();
+    }
+    window.togglePrintMix = togglePrintMix;
+
     function togglePrintDelivery() {
         const d = window.currentPrintLabelData;
         if (!d) return;
@@ -12269,6 +12303,23 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         refreshPrintModalPreview();
     }
 
+    function togglePrintMix() {
+        const d = window.currentPrintLabelData;
+        if (!d) return;
+        d.isMixed = !d.isMixed;
+
+        const btn = document.getElementById('btnTogglePrintMix');
+        const lbl = document.getElementById('lblTogglePrintMix');
+        if (btn && lbl) {
+            btn.style.background = d.isMixed ? '#f3e8ff' : '#ffffff';
+            btn.style.borderColor = d.isMixed ? '#7c3aed' : '#cbd5e1';
+            btn.style.color = d.isMixed ? '#6b21a8' : '#475569';
+            lbl.textContent = d.isMixed ? 'ميكس: نعم ✓' : 'ميكس: لا';
+        }
+        refreshPrintModalPreview();
+    }
+    window.togglePrintMix = togglePrintMix;
+
     function togglePrintDeliveryWatermark() {
         const d = window.currentPrintLabelData;
         if (!d) return;
@@ -12284,6 +12335,23 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         }
         refreshPrintModalPreview();
     }
+
+    function togglePrintMix() {
+        const d = window.currentPrintLabelData;
+        if (!d) return;
+        d.isMixed = !d.isMixed;
+
+        const btn = document.getElementById('btnTogglePrintMix');
+        const lbl = document.getElementById('lblTogglePrintMix');
+        if (btn && lbl) {
+            btn.style.background = d.isMixed ? '#f3e8ff' : '#ffffff';
+            btn.style.borderColor = d.isMixed ? '#7c3aed' : '#cbd5e1';
+            btn.style.color = d.isMixed ? '#6b21a8' : '#475569';
+            lbl.textContent = d.isMixed ? 'ميكس: نعم ✓' : 'ميكس: لا';
+        }
+        refreshPrintModalPreview();
+    }
+    window.togglePrintMix = togglePrintMix;
 
     function openPrintLabelModalFromHistory(historyId, printerType = 'wasfaty') {
         const item = dispensedQueueHistory.find(h => h.historyId === historyId);
@@ -16164,17 +16232,98 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             }
         });
 
+        // مزامنة وقت السعودية مع الباك إند (Supabase Date Header / WorldTimeAPI)
+        window._saudiTimeOffsetMs = window._saudiTimeOffsetMs || 0;
+        const syncSaudiServerTime = async () => {
+            try {
+                if (window.CONFIG && window.CONFIG.SUPABASE_URL) {
+                    const tReq0 = Date.now();
+                    const res = await fetch(`${window.CONFIG.SUPABASE_URL}/rest/v1/`, {
+                        method: 'HEAD',
+                        headers: { apikey: window.CONFIG.SUPABASE_ANON_KEY || '' }
+                    });
+                    const dateHdr = res.headers.get('date');
+                    if (dateHdr) {
+                        const srvMs = new Date(dateHdr).getTime();
+                        if (!isNaN(srvMs)) {
+                            const rttHalf = (Date.now() - tReq0) / 2;
+                            window._saudiTimeOffsetMs = (srvMs + rttHalf) - Date.now();
+                            return;
+                        }
+                    }
+                }
+            } catch (_) {}
+            try {
+                const res = await fetch('https://worldtimeapi.org/api/timezone/Asia/Riyadh');
+                if (res.ok) {
+                    const d = await res.json();
+                    if (d && d.unixtime) window._saudiTimeOffsetMs = (d.unixtime * 1000) - Date.now();
+                }
+            } catch (_) {}
+        };
+        syncSaudiServerTime();
+        setInterval(syncSaudiServerTime, 180000);
+
+        const parseSaudiReminderMs = (remStr) => {
+            const norm = String(remStr || '').trim().replace(' ', 'T').slice(0, 16);
+            const m = norm.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+            if (!m) return NaN;
+            return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), 0) - (3 * 3600000);
+        };
+
+        const updateAlarmCountdownCircle = (nearestPatient, remSec) => {
+            let box = document.getElementById('alarmCountdownFloat');
+            if (!nearestPatient || remSec <= 0 || remSec > 120) {
+                if (box) box.style.display = 'none';
+                return;
+            }
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'alarmCountdownFloat';
+                box.setAttribute('dir', 'rtl');
+                box.style.cssText = 'position:fixed;bottom:20px;left:20px;z-index:99990;background:linear-gradient(135deg,#0f172a,#1e293b);color:#fff;border:2px solid #38bdf8;border-radius:18px;padding:10px 14px;display:flex;align-items:center;gap:12px;box-shadow:0 12px 32px rgba(2,132,199,0.38);font-family:Cairo,system-ui,sans-serif;';
+                document.body.appendChild(box);
+            }
+            const R = 22;
+            const C = 2 * Math.PI * R;
+            const pct = Math.max(0, Math.min(1, remSec / 120));
+            const offset = (C * (1 - pct)).toFixed(2);
+            const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
+            const ss = String(remSec % 60).padStart(2, '0');
+            const pLabel = nearestPatient.patientName || nearestPatient.nationalId || 'مريض';
+            box.style.display = 'flex';
+            box.innerHTML = `
+                <div style="position:relative;width:54px;height:54px;display:grid;place-items:center;flex-shrink:0;">
+                    <svg width="54" height="54" style="transform:rotate(-90deg);">
+                        <circle cx="27" cy="27" r="${R}" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="5"></circle>
+                        <circle cx="27" cy="27" r="${R}" fill="none" stroke="${remSec <= 30 ? '#f43f5e' : '#38bdf8'}" stroke-width="5" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${offset}" stroke-linecap="round"></circle>
+                    </svg>
+                    <span style="position:absolute;font-size:12px;font-weight:900;font-family:monospace;">${mm}:${ss}</span>
+                </div>
+                <div style="line-height:1.35;">
+                    <div style="font-size:11px;font-weight:800;color:#7dd3fc;">⏰ منبه قادم (توقيت السعودية)</div>
+                    <div style="font-size:13px;font-weight:900;max-width:170px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${pLabel}</div>
+                </div>
+            `;
+        };
+
         let lastTickSec = -1;
         const checkAlarmsTick = () => {
-            const now = new Date();
-            const sec = Math.floor(now.getTime() / 1000);
+            const accurateUtcMs = Date.now() + (window._saudiTimeOffsetMs || 0);
+            const sec = Math.floor(accurateUtcMs / 1000);
             if (sec === lastTickSec) return;
             lastTickSec = sec;
 
-            if (!Array.isArray(patients) || patients.length === 0) return;
+            if (!Array.isArray(patients) || patients.length === 0) {
+                updateAlarmCountdownCircle(null, 0);
+                return;
+            }
 
-            const currentTimeStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-            const nowMs = now.getTime();
+            const saudiNow = new Date(accurateUtcMs + 3 * 3600000);
+            const currentTimeStr = `${saudiNow.getUTCFullYear()}-${String(saudiNow.getUTCMonth() + 1).padStart(2, '0')}-${String(saudiNow.getUTCDate()).padStart(2, '0')}T${String(saudiNow.getUTCHours()).padStart(2, '0')}:${String(saudiNow.getUTCMinutes()).padStart(2, '0')}`;
+
+            let nearestUpcoming = null;
+            let nearestSec = Infinity;
 
             patients.forEach(p => {
                 if (!p.sensor_reminder) return;
@@ -16182,15 +16331,23 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 const rungKey = `${p.id}_${remNormalized}`;
                 if (window._rungAlarmKeys[rungKey]) return;
 
-                let isDue = (remNormalized === currentTimeStr);
-                if (!isDue) {
-                    const remDate = new Date(remNormalized);
-                    if (!isNaN(remDate.getTime())) {
-                        const diffMs = nowMs - remDate.getTime();
-                        // نافذة أمان دقيقتين حتى لا يفوت المنبه أبداً لو المتصفح أبطأ المؤقت
-                        if (diffMs >= 0 && diffMs <= 120000) {
-                            isDue = true;
+                const remMs = parseSaudiReminderMs(remNormalized);
+                if (!isNaN(remMs)) {
+                    const untilMs = remMs - accurateUtcMs;
+                    if (untilMs > 0 && untilMs <= 120000) {
+                        const remSec = Math.ceil(untilMs / 1000);
+                        if (remSec < nearestSec) {
+                            nearestSec = remSec;
+                            nearestUpcoming = p;
                         }
+                    }
+                }
+
+                let isDue = (remNormalized === currentTimeStr);
+                if (!isDue && !isNaN(remMs)) {
+                    const diffMs = accurateUtcMs - remMs;
+                    if (diffMs >= 0 && diffMs <= 300000) {
+                        isDue = true;
                     }
                 }
 
@@ -16201,6 +16358,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     playSensorAlert(p);
                 }
             });
+
+            updateAlarmCountdownCircle(nearestUpcoming, nearestSec);
         };
 
         // 1. محرك Web Worker (لا يتأثر بتبطيء التبويبات في الخلفية)
