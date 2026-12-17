@@ -11773,8 +11773,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         return `
         <div class="label-body" style="position: relative; overflow: hidden;">
             ${d.isMixed ? `
-                <div style="position: absolute; bottom: 0; right: 0; width: 42px; height: 42px; background: linear-gradient(135deg, transparent 50%, #000 50%); z-index: 5; pointer-events: none;"></div>
-                <div style="position: absolute; bottom: 0; left: 0; width: 42px; height: 42px; background: linear-gradient(225deg, transparent 50%, #000 50%); z-index: 5; pointer-events: none;"></div>
+                <div style="position: absolute; top: 52%; left: 0; transform: translateY(-50%); width: 12px; height: 24px; background: #000; border-radius: 0 12px 12px 0; z-index: 5; pointer-events: none;"></div>
+                <div style="position: absolute; top: 52%; right: 0; transform: translateY(-50%); width: 12px; height: 24px; background: #000; border-radius: 12px 0 0 12px; z-index: 5; pointer-events: none;"></div>
             ` : ''}
             ${d.showDeliveryWatermark ? `
             <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0; overflow: hidden;">
@@ -11894,16 +11894,27 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
             <div style="position: relative; z-index: 1; border-top: 1.5px dashed #000; margin: 6px 0;"></div>
 
-            <!-- Big Queue Number -->
-            <div style="position: relative; z-index: 1; text-align: center; padding: 4px 0;">
+            <!-- Big Queue Number (No Queue Barcode) + MIX Star & Half-Circle Notches -->
+            <div style="position: relative; z-index: 1; text-align: center; padding: 6px 0;">
                 <div style="font-size: 10.5px; font-weight: 900; color: #222; letter-spacing: 1px;">رقم الانتظار / QUEUE NO.</div>
-                <div style="font-size: 52px; font-weight: 900; line-height: 1.05; font-family: Impact, 'Arial Black', -apple-system, sans-serif; letter-spacing: 2px; color: #000; margin: 4px 0;">
-                    ${queueNum}
+                <div style="position: relative; display: flex; align-items: center; justify-content: center; margin: 4px 0;">
+                    ${d.isMixed ? `
+                    <div style="position: absolute; left: 14px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; line-height: 1;">
+                        <span style="font-size: 26px; color: #000; line-height: 1;">★</span>
+                        <span style="font-size: 7.5px; font-weight: 900; letter-spacing: 0.8px; color: #000;">MIX</span>
+                    </div>` : ''}
+                    <div style="font-size: 52px; font-weight: 900; line-height: 1.05; font-family: Impact, 'Arial Black', -apple-system, sans-serif; letter-spacing: 2px; color: #000;">
+                        ${queueNum}
+                    </div>
                 </div>
-                ${queueSvg ? `<div style="display: inline-flex; justify-content: center; margin-top: 4px; background: #fff; padding: 2px 4px; border-radius: 2px;">${queueSvg}</div>` : ''}
             </div>
 
-            <div style="position: relative; z-index: 1; border-top: 1.5px dashed #000; margin: 6px 0;"></div>
+            <div style="position: relative; z-index: 1; border-top: 1.5px dashed #000; margin: 8px 0;">
+                ${d.isMixed ? `
+                <div style="position: absolute; top: -11px; left: 0; width: 11px; height: 22px; background: #000; border-radius: 0 11px 11px 0; pointer-events: none;"></div>
+                <div style="position: absolute; top: -11px; right: 0; width: 11px; height: 22px; background: #000; border-radius: 11px 0 0 11px; pointer-events: none;"></div>
+                ` : ''}
+            </div>
 
             <!-- Patient Info -->
             <div style="position: relative; z-index: 1; text-align: right; line-height: 1.5; font-size: 11px;">
@@ -12003,8 +12014,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     <div>${d.idSvg}</div>
                 </div>
                 ${d.isMixed ? `
-                    <div style="position: absolute; bottom: 0; right: 0; width: 40px; height: 40px; background: linear-gradient(135deg, transparent 50%, #000 50%); z-index: 5; pointer-events: none;"></div>
-                    <div style="position: absolute; bottom: 0; left: 0; width: 40px; height: 40px; background: linear-gradient(225deg, transparent 50%, #000 50%); z-index: 5; pointer-events: none;"></div>
+                    <div style="position: absolute; top: 52%; left: 0; transform: translateY(-50%); width: 11px; height: 22px; background: #000; border-radius: 0 11px 11px 0; z-index: 5; pointer-events: none;"></div>
+                    <div style="position: absolute; top: 52%; right: 0; transform: translateY(-50%); width: 11px; height: 22px; background: #000; border-radius: 11px 0 0 11px; z-index: 5; pointer-events: none;"></div>
                 ` : ''}
             </div>
         </div>
@@ -12023,6 +12034,28 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     }
 
     window.currentActivePrinter = 'invoice';
+
+    window.getWasfatyPrintPrefs = function() {
+        try {
+            const raw = localStorage.getItem('mono_wasfaty_print_prefs');
+            if (raw) return { size: '3x2', rotate: 0, scale: 95, ...JSON.parse(raw) };
+        } catch (_) {}
+        return { size: '3x2', rotate: 0, scale: 95 };
+    };
+
+    window.updateWasfatyPrintPref = function(key, val) {
+        const prefs = window.getWasfatyPrintPrefs();
+        prefs[key] = key === 'size' ? String(val) : Number(val);
+        localStorage.setItem('mono_wasfaty_print_prefs', JSON.stringify(prefs));
+        const previewContainer = document.getElementById('liveCardPreviewContainer');
+        if (previewContainer && window.currentPrintLabelData && window.currentActivePrinter === 'wasfaty') {
+            previewContainer.innerHTML = getZebraPreviewHtml(window.currentPrintLabelData);
+            const innerCard = previewContainer.querySelector('div > div');
+            if (innerCard) {
+                innerCard.style.transform = `scale(${prefs.scale / 100}) rotate(${prefs.rotate}deg)`;
+            }
+        }
+    };
 
     function selectActivePrinter(type) {
         window.currentActivePrinter = type;
@@ -12053,10 +12086,20 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             previewBadge.style.color = isInvoice ? '#0f766e' : '#0369a1';
         }
 
+        const wasfatyCtrlBox = document.getElementById('wasfatyCalibrationBox');
+        if (wasfatyCtrlBox) {
+            wasfatyCtrlBox.style.display = isInvoice ? 'none' : 'flex';
+        }
+
         if (previewContainer && window.currentPrintLabelData) {
             previewContainer.innerHTML = isInvoice 
                 ? getEpsonPreviewHtml(window.currentPrintLabelData) 
                 : getZebraPreviewHtml(window.currentPrintLabelData);
+            if (!isInvoice) {
+                const prefs = window.getWasfatyPrintPrefs();
+                const innerCard = previewContainer.querySelector('div > div');
+                if (innerCard) innerCard.style.transform = `scale(${prefs.scale / 100}) rotate(${prefs.rotate}deg)`;
+            }
         }
 
         if (mainPrintBtn && mainPrintText) {
@@ -12253,6 +12296,41 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                                 <span style="font-size: 14px; font-weight: 900;">طابعة الفواتير</span>
                                 <span style="font-size: 10px; font-weight: 700; opacity: 0.85;">(رول حراري)</span>
                             </button>
+                        </div>
+
+                        <!-- إعدادات مقاس واتجاه وحجم طباعة ملصق وصفتي (لحل مشاكل كروم) -->
+                        <div id="wasfatyCalibrationBox" style="display: ${isInvoice ? 'none' : 'flex'}; flex-direction: column; gap: 6px; background: #f0f9ff; border: 1.5px solid #bae6fd; border-radius: 10px; padding: 8px 10px;">
+                            <div style="font-size: 11px; font-weight: 900; color: #0369a1;">⚙️ ضبط مقاس واتجاه الملصق (لحل قص/انقلاب الطباعة في كروم):</div>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;">
+                                <div>
+                                    <label style="font-size: 10px; font-weight: 800; color: #475569; display: block; margin-bottom: 2px;">المقاس:</label>
+                                    <select id="wasfatySizeSelect" onchange="updateWasfatyPrintPref('size', this.value)" style="width: 100%; height: 30px; border-radius: 6px; border: 1px solid #93c5fd; font-size: 11px; font-weight: 700; padding: 0 4px;">
+                                        <option value="3x2" ${window.getWasfatyPrintPrefs().size === '3x2' ? 'selected' : ''}>3×2 in (بالعرض)</option>
+                                        <option value="2x3" ${window.getWasfatyPrintPrefs().size === '2x3' ? 'selected' : ''}>2×3 in (بالطول)</option>
+                                        <option value="60x40" ${window.getWasfatyPrintPrefs().size === '60x40' ? 'selected' : ''}>60×40 mm</option>
+                                        <option value="50x30" ${window.getWasfatyPrintPrefs().size === '50x30' ? 'selected' : ''}>50×30 mm</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="font-size: 10px; font-weight: 800; color: #475569; display: block; margin-bottom: 2px;">التدوير:</label>
+                                    <select id="wasfatyRotateSelect" onchange="updateWasfatyPrintPref('rotate', this.value)" style="width: 100%; height: 30px; border-radius: 6px; border: 1px solid #93c5fd; font-size: 11px; font-weight: 700; padding: 0 4px;">
+                                        <option value="0" ${window.getWasfatyPrintPrefs().rotate === 0 ? 'selected' : ''}>عادي (0°)</option>
+                                        <option value="90" ${window.getWasfatyPrintPrefs().rotate === 90 ? 'selected' : ''}>تدوير 90°</option>
+                                        <option value="-90" ${window.getWasfatyPrintPrefs().rotate === -90 ? 'selected' : ''}>تدوير -90°</option>
+                                        <option value="180" ${window.getWasfatyPrintPrefs().rotate === 180 ? 'selected' : ''}>قلب 180°</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="font-size: 10px; font-weight: 800; color: #475569; display: block; margin-bottom: 2px;">الحجم:</label>
+                                    <select id="wasfatyScaleSelect" onchange="updateWasfatyPrintPref('scale', this.value)" style="width: 100%; height: 30px; border-radius: 6px; border: 1px solid #93c5fd; font-size: 11px; font-weight: 700; padding: 0 4px;">
+                                        <option value="100" ${window.getWasfatyPrintPrefs().scale === 100 ? 'selected' : ''}>100%</option>
+                                        <option value="95" ${window.getWasfatyPrintPrefs().scale === 95 ? 'selected' : ''}>95%</option>
+                                        <option value="85" ${window.getWasfatyPrintPrefs().scale === 85 ? 'selected' : ''}>85%</option>
+                                        <option value="75" ${window.getWasfatyPrintPrefs().scale === 75 ? 'selected' : ''}>75%</option>
+                                        <option value="65" ${window.getWasfatyPrintPrefs().scale === 65 ? 'selected' : ''}>65%</option>
+                                    </select>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- زر الطباعة الفوري العريض -->
@@ -12499,6 +12577,16 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         }
 
         const bodyHtml = generateSingleThermalLabelBody(d);
+        const prefs = window.getWasfatyPrintPrefs();
+        const sizeMap = {
+            '3x2': { pageW: '3in', pageH: '2in' },
+            '2x3': { pageW: '2in', pageH: '3in' },
+            '60x40': { pageW: '60mm', pageH: '40mm' },
+            '50x30': { pageW: '50mm', pageH: '30mm' },
+        };
+        const dim = sizeMap[prefs.size] || sizeMap['3x2'];
+        const scaleRatio = (prefs.scale || 95) / 100;
+        const rotDeg = prefs.rotate || 0;
 
         const labelHtml = `
         <!DOCTYPE html>
@@ -12508,7 +12596,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             <title>Label #${d.queueNum}</title>
             <style>
                 @page {
-                    size: 3in 2in;
+                    size: ${dim.pageW} ${dim.pageH};
                     margin: 0;
                 }
                 * {
@@ -12517,8 +12605,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     padding: 0;
                 }
                 html, body {
-                    width: 3in;
-                    height: 2in;
+                    width: ${dim.pageW};
+                    height: ${dim.pageH};
                     margin: 0;
                     padding: 0;
                     background: #fff;
@@ -12527,6 +12615,9 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     -webkit-print-color-adjust: exact;
                     print-color-adjust: exact;
                     overflow: hidden;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
                 }
                 .label-body {
                     width: 3in;
@@ -12536,6 +12627,9 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     display: flex;
                     flex-direction: column;
                     justify-content: space-between;
+                    transform: scale(${scaleRatio}) rotate(${rotDeg}deg);
+                    transform-origin: center center;
+                    flex-shrink: 0;
                 }
             </style>
         </head>
