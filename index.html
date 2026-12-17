@@ -12038,14 +12038,15 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     window.getWasfatyPrintPrefs = function() {
         try {
             const raw = localStorage.getItem('mono_wasfaty_print_prefs');
-            if (raw) return { size: '3x2', rotate: 0, scale: 95, ...JSON.parse(raw) };
+            if (raw) return { size: '3x2', rotate: 0, scale: 95, chromeMode: false, ...JSON.parse(raw) };
         } catch (_) {}
-        return { size: '3x2', rotate: 0, scale: 95 };
+        return { size: '3x2', rotate: 0, scale: 95, chromeMode: false };
     };
 
     window.updateWasfatyPrintPref = function(key, val) {
         const prefs = window.getWasfatyPrintPrefs();
-        prefs[key] = key === 'size' ? String(val) : Number(val);
+        if (key === 'chromeMode') prefs.chromeMode = Boolean(val);
+        else prefs[key] = key === 'size' ? String(val) : Number(val);
         localStorage.setItem('mono_wasfaty_print_prefs', JSON.stringify(prefs));
         const previewContainer = document.getElementById('liveCardPreviewContainer');
         if (previewContainer && window.currentPrintLabelData && window.currentActivePrinter === 'wasfaty') {
@@ -12300,7 +12301,13 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
                         <!-- إعدادات مقاس واتجاه وحجم طباعة ملصق وصفتي (لحل مشاكل كروم) -->
                         <div id="wasfatyCalibrationBox" style="display: ${isInvoice ? 'none' : 'flex'}; flex-direction: column; gap: 6px; background: #f0f9ff; border: 1.5px solid #bae6fd; border-radius: 10px; padding: 8px 10px;">
-                            <div style="font-size: 11px; font-weight: 900; color: #0369a1;">⚙️ ضبط مقاس واتجاه الملصق (لحل قص/انقلاب الطباعة في كروم):</div>
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;">
+                                <span style="font-size: 11px; font-weight: 900; color: #0369a1;">⚙️ إعدادات طباعة وصفتي:</span>
+                                <label style="display: inline-flex; align-items: center; gap: 5px; background: #ffffff; border: 1.5px solid #0284c7; border-radius: 999px; padding: 3px 10px; cursor: pointer; font-size: 11px; font-weight: 800; color: #0369a1;">
+                                    <input type="checkbox" id="wasfatyChromeModeCb" ${window.getWasfatyPrintPrefs().chromeMode ? 'checked' : ''} onchange="updateWasfatyPrintPref('chromeMode', this.checked)" style="accent-color: #0284c7; width: 14px; height: 14px;" />
+                                    <span>🌐 طباعة من جوجل كروم (USER 4×6)</span>
+                                </label>
+                            </div>
                             <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;">
                                 <div>
                                     <label style="font-size: 10px; font-weight: 800; color: #475569; display: block; margin-bottom: 2px;">المقاس:</label>
@@ -12584,9 +12591,16 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             '60x40': { pageW: '60mm', pageH: '40mm' },
             '50x30': { pageW: '50mm', pageH: '30mm' },
         };
-        const dim = sizeMap[prefs.size] || sizeMap['3x2'];
+        const dim = prefs.chromeMode
+            ? { pageW: '4in', pageH: '6in' }
+            : (sizeMap[prefs.size] || sizeMap['3x2']);
         const scaleRatio = (prefs.scale || 95) / 100;
         const rotDeg = prefs.rotate || 0;
+        const chromeAlignCss = prefs.chromeMode
+            ? 'align-items: flex-start; justify-content: center; padding-top: 0.06in;'
+            : 'align-items: center; justify-content: center;';
+        const labelW = prefs.chromeMode ? '3.85in' : '3in';
+        const labelH = prefs.chromeMode ? '1.88in' : '2in';
 
         const labelHtml = `
         <!DOCTYPE html>
@@ -12605,8 +12619,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     padding: 0;
                 }
                 html, body {
-                    width: 100%;
-                    height: 100%;
+                    width: ${dim.pageW};
+                    height: ${dim.pageH};
                     margin: 0;
                     padding: 0;
                     background: #fff;
@@ -12615,12 +12629,11 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     -webkit-print-color-adjust: exact;
                     print-color-adjust: exact;
                     display: flex;
-                    align-items: center;
-                    justify-content: center;
+                    ${chromeAlignCss}
                 }
                 .label-body {
-                    width: 3in;
-                    height: 2in;
+                    width: ${labelW};
+                    height: ${labelH};
                     box-sizing: border-box;
                     padding: 4px 6px;
                     display: flex;
