@@ -11773,8 +11773,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         return `
         <div class="label-body" style="position: relative; overflow: hidden;">
             ${d.isMixed ? `
-                <div style="position: absolute; top: 53%; left: 0; transform: translateY(-50%); width: 18px; height: 36px; background: #000; border-radius: 0 18px 18px 0; z-index: 5; pointer-events: none;"></div>
-                <div style="position: absolute; top: 53%; right: 0; transform: translateY(-50%); width: 18px; height: 36px; background: #000; border-radius: 18px 0 0 18px; z-index: 5; pointer-events: none;"></div>
+                <svg viewBox="0 0 18 36" width="18" height="36" style="position: absolute; top: 53%; left: 0; transform: translateY(-50%); z-index: 5; pointer-events: none;"><path d="M0,0 A18,18 0 0,1 0,36 Z" fill="#000"/></svg>
+                <svg viewBox="0 0 18 36" width="18" height="36" style="position: absolute; top: 53%; right: 0; transform: translateY(-50%); z-index: 5; pointer-events: none;"><path d="M18,0 A18,18 0 0,0 18,36 Z" fill="#000"/></svg>
             ` : ''}
             ${d.showDeliveryWatermark ? `
             <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0; overflow: hidden;">
@@ -11911,8 +11911,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
             <div style="position: relative; z-index: 1; border-top: 1.5px dashed #000; margin: 14px 0 12px 0;">
                 ${d.isMixed ? `
-                <div style="position: absolute; top: -24px; left: 0; width: 18px; height: 36px; background: #000; border-radius: 0 18px 18px 0; pointer-events: none;"></div>
-                <div style="position: absolute; top: -24px; right: 0; width: 18px; height: 36px; background: #000; border-radius: 18px 0 0 18px; pointer-events: none;"></div>
+                <svg viewBox="0 0 18 36" width="18" height="36" style="position: absolute; top: -24px; left: 0; pointer-events: none;"><path d="M0,0 A18,18 0 0,1 0,36 Z" fill="#000"/></svg>
+                <svg viewBox="0 0 18 36" width="18" height="36" style="position: absolute; top: -24px; right: 0; pointer-events: none;"><path d="M18,0 A18,18 0 0,0 18,36 Z" fill="#000"/></svg>
                 ` : ''}
             </div>
 
@@ -12038,15 +12038,16 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     window.getWasfatyPrintPrefs = function() {
         try {
             const raw = localStorage.getItem('mono_wasfaty_print_prefs');
-            if (raw) return { size: '3x2', rotate: 0, scale: 95, chromeMode: false, ...JSON.parse(raw) };
+            if (raw) return { size: '3x2', rotate: 0, scale: 95, chromeMode: false, chromePos: 'bottom', ...JSON.parse(raw) };
         } catch (_) {}
-        return { size: '3x2', rotate: 0, scale: 95, chromeMode: false };
+        return { size: '3x2', rotate: 0, scale: 95, chromeMode: false, chromePos: 'bottom' };
     };
 
     window.updateWasfatyPrintPref = function(key, val) {
         const prefs = window.getWasfatyPrintPrefs();
         if (key === 'chromeMode') prefs.chromeMode = Boolean(val);
-        else prefs[key] = key === 'size' ? String(val) : Number(val);
+        else if (key === 'size' || key === 'chromePos') prefs[key] = String(val);
+        else prefs[key] = Number(val);
         localStorage.setItem('mono_wasfaty_print_prefs', JSON.stringify(prefs));
         const previewContainer = document.getElementById('liveCardPreviewContainer');
         if (previewContainer && window.currentPrintLabelData && window.currentActivePrinter === 'wasfaty') {
@@ -12308,7 +12309,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                                     <span>🌐 طباعة من جوجل كروم (USER 4×6)</span>
                                 </label>
                             </div>
-                            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;">
+                            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 6px;">
                                 <div>
                                     <label style="font-size: 10px; font-weight: 800; color: #475569; display: block; margin-bottom: 2px;">المقاس:</label>
                                     <select id="wasfatySizeSelect" onchange="updateWasfatyPrintPref('size', this.value)" style="width: 100%; height: 30px; border-radius: 6px; border: 1px solid #93c5fd; font-size: 11px; font-weight: 700; padding: 0 4px;">
@@ -12335,6 +12336,14 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                                         <option value="85" ${window.getWasfatyPrintPrefs().scale === 85 ? 'selected' : ''}>85%</option>
                                         <option value="75" ${window.getWasfatyPrintPrefs().scale === 75 ? 'selected' : ''}>75%</option>
                                         <option value="65" ${window.getWasfatyPrintPrefs().scale === 65 ? 'selected' : ''}>65%</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label style="font-size: 10px; font-weight: 800; color: #475569; display: block; margin-bottom: 2px;">الموضع (4×6):</label>
+                                    <select id="wasfatyChromePosSelect" onchange="updateWasfatyPrintPref('chromePos', this.value)" style="width: 100%; height: 30px; border-radius: 6px; border: 1px solid #93c5fd; font-size: 11px; font-weight: 700; padding: 0 4px;">
+                                        <option value="bottom" ${window.getWasfatyPrintPrefs().chromePos === 'bottom' ? 'selected' : ''}>أسفل (Bottom)</option>
+                                        <option value="center" ${window.getWasfatyPrintPrefs().chromePos === 'center' ? 'selected' : ''}>المنتصف</option>
+                                        <option value="top" ${window.getWasfatyPrintPrefs().chromePos === 'top' ? 'selected' : ''}>أعلى (Top)</option>
                                     </select>
                                 </div>
                             </div>
@@ -12596,9 +12605,15 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             : (sizeMap[prefs.size] || sizeMap['3x2']);
         const scaleRatio = (prefs.scale || 95) / 100;
         const rotDeg = prefs.rotate || 0;
+        const posMap = {
+            bottom: 'align-items: flex-end; justify-content: center; padding-bottom: 0.08in;',
+            center: 'align-items: center; justify-content: center;',
+            top: 'align-items: flex-start; justify-content: center; padding-top: 0.06in;'
+        };
         const chromeAlignCss = prefs.chromeMode
-            ? 'align-items: flex-start; justify-content: center; padding-top: 0.06in;'
+            ? (posMap[prefs.chromePos] || posMap.bottom)
             : 'align-items: center; justify-content: center;';
+        const bodyHeight = prefs.chromeMode ? '5.82in' : dim.pageH;
         const labelW = prefs.chromeMode ? '3.85in' : '3in';
         const labelH = prefs.chromeMode ? '1.88in' : '2in';
 
@@ -12620,7 +12635,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 }
                 html, body {
                     width: ${dim.pageW};
-                    height: ${dim.pageH};
+                    height: ${bodyHeight};
+                    overflow: hidden;
                     margin: 0;
                     padding: 0;
                     background: #fff;
