@@ -11773,8 +11773,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         return `
         <div class="label-body" style="position: relative; overflow: hidden;">
             ${d.isMixed ? `
-                <div style="position: absolute; top: 52%; left: 0; transform: translateY(-50%); width: 12px; height: 24px; background: #000; border-radius: 0 12px 12px 0; z-index: 5; pointer-events: none;"></div>
-                <div style="position: absolute; top: 52%; right: 0; transform: translateY(-50%); width: 12px; height: 24px; background: #000; border-radius: 12px 0 0 12px; z-index: 5; pointer-events: none;"></div>
+                <div style="position: absolute; top: 53%; left: 0; transform: translateY(-50%); width: 18px; height: 36px; background: #000; border-radius: 0 18px 18px 0; z-index: 5; pointer-events: none;"></div>
+                <div style="position: absolute; top: 53%; right: 0; transform: translateY(-50%); width: 18px; height: 36px; background: #000; border-radius: 18px 0 0 18px; z-index: 5; pointer-events: none;"></div>
             ` : ''}
             ${d.showDeliveryWatermark ? `
             <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0; overflow: hidden;">
@@ -11809,14 +11809,14 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 ` : ''}
             </div>
 
-            <!-- Middle Row: Star Mark for Mix (where Queue Barcode was) + Big Bold Queue Number Centered -->
-            <div style="position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 2px 6px; margin: 3px 0;">
+            <!-- Middle Row: Big Bold Queue Number Centered + Star Mark Right Beside It -->
+            <div style="position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 18px; padding: 2px 6px; margin: 3px 0;">
                 ${d.isMixed ? `
-                <div style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;">
-                    <span style="font-size: 32px; color: #000; line-height: 1;">★</span>
+                <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;">
+                    <span style="font-size: 30px; color: #000; line-height: 1;">★</span>
                     <span style="font-size: 7.5px; font-weight: 900; letter-spacing: 0.8px; color: #000;">MIX</span>
                 </div>` : ''}
-                <div style="flex: 1; text-align: center;">
+                <div style="text-align: center;">
                     <div style="font-size: 56px; font-weight: 900; line-height: 1; font-family: Impact, 'Arial Black', -apple-system, sans-serif; letter-spacing: 1px; color: #000;">
                         ${queueNum}
                     </div>
@@ -11894,30 +11894,30 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
             <div style="position: relative; z-index: 1; border-top: 1.5px dashed #000; margin: 6px 0;"></div>
 
-            <!-- Big Queue Number (No Queue Barcode) + MIX Star & Half-Circle Notches -->
+            <!-- Big Queue Number (No Queue Barcode) + MIX Star & Larger Half-Circle Notches -->
             <div style="position: relative; z-index: 1; text-align: center; padding: 6px 0;">
                 <div style="font-size: 10.5px; font-weight: 900; color: #222; letter-spacing: 1px;">رقم الانتظار / QUEUE NO.</div>
-                <div style="position: relative; display: flex; align-items: center; justify-content: center; margin: 4px 0;">
-                    ${d.isMixed ? `
-                    <div style="position: absolute; left: 14px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; line-height: 1;">
-                        <span style="font-size: 26px; color: #000; line-height: 1;">★</span>
-                        <span style="font-size: 7.5px; font-weight: 900; letter-spacing: 0.8px; color: #000;">MIX</span>
-                    </div>` : ''}
+                <div style="display: flex; align-items: center; justify-content: center; gap: 16px; margin: 4px 0;">
                     <div style="font-size: 52px; font-weight: 900; line-height: 1.05; font-family: Impact, 'Arial Black', -apple-system, sans-serif; letter-spacing: 2px; color: #000;">
                         ${queueNum}
                     </div>
+                    ${d.isMixed ? `
+                    <div style="display: flex; flex-direction: column; align-items: center; line-height: 1;">
+                        <span style="font-size: 26px; color: #000; line-height: 1;">★</span>
+                        <span style="font-size: 7.5px; font-weight: 900; letter-spacing: 0.8px; color: #000;">MIX</span>
+                    </div>` : ''}
                 </div>
             </div>
 
-            <div style="position: relative; z-index: 1; border-top: 1.5px dashed #000; margin: 8px 0;">
+            <div style="position: relative; z-index: 1; border-top: 1.5px dashed #000; margin: 14px 0 12px 0;">
                 ${d.isMixed ? `
-                <div style="position: absolute; top: -11px; left: 0; width: 11px; height: 22px; background: #000; border-radius: 0 11px 11px 0; pointer-events: none;"></div>
-                <div style="position: absolute; top: -11px; right: 0; width: 11px; height: 22px; background: #000; border-radius: 11px 0 0 11px; pointer-events: none;"></div>
+                <div style="position: absolute; top: -24px; left: 0; width: 18px; height: 36px; background: #000; border-radius: 0 18px 18px 0; pointer-events: none;"></div>
+                <div style="position: absolute; top: -24px; right: 0; width: 18px; height: 36px; background: #000; border-radius: 18px 0 0 18px; pointer-events: none;"></div>
                 ` : ''}
             </div>
 
             <!-- Patient Info -->
-            <div style="position: relative; z-index: 1; text-align: right; line-height: 1.5; font-size: 11px;">
+            <div style="position: relative; z-index: 1; text-align: right; line-height: 1.5; font-size: 11px; padding-top: 4px;">
                 <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 3px;">
                     <span style="font-weight: 800; color: #111;">👤 المريض:</span>
                     <span style="font-weight: 900; font-size: 12.5px; color: #000;">${patientName}</span>
@@ -11993,15 +11993,15 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     </div>` : ''}
                 </div>
 
-                <!-- Middle Row: Big Queue Number in Center + Queue Barcode on Side -->
-                <div style="position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 2px 4px; margin: 2px 0;">
+                <!-- Middle Row: Big Queue Number Centered + MIX Star Beside It -->
+                <div style="position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 16px; padding: 2px 4px; margin: 2px 0;">
                     <div style="display: none;"></div>
                     ${d.isMixed ? `
-                    <div style="position: absolute; left: 8px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;">
+                    <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;">
                         <span style="font-size: 28px; color: #000; line-height: 1;">★</span>
                         <span style="font-size: 7px; font-weight: 900; letter-spacing: 0.8px; color: #000;">MIX</span>
                     </div>` : ''}
-                    <div style="flex: 1; text-align: center;">
+                    <div style="text-align: center;">
                         <div style="font-size: 50px; font-weight: 900; line-height: 1; font-family: Impact, 'Arial Black', sans-serif; letter-spacing: 1px; color: #000;">
                             ${d.queueNum}
                         </div>
@@ -12014,8 +12014,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     <div>${d.idSvg}</div>
                 </div>
                 ${d.isMixed ? `
-                    <div style="position: absolute; top: 52%; left: 0; transform: translateY(-50%); width: 11px; height: 22px; background: #000; border-radius: 0 11px 11px 0; z-index: 5; pointer-events: none;"></div>
-                    <div style="position: absolute; top: 52%; right: 0; transform: translateY(-50%); width: 11px; height: 22px; background: #000; border-radius: 11px 0 0 11px; z-index: 5; pointer-events: none;"></div>
+                    <div style="position: absolute; top: 53%; left: 0; transform: translateY(-50%); width: 17px; height: 34px; background: #000; border-radius: 0 17px 17px 0; z-index: 5; pointer-events: none;"></div>
+                    <div style="position: absolute; top: 53%; right: 0; transform: translateY(-50%); width: 17px; height: 34px; background: #000; border-radius: 17px 0 0 17px; z-index: 5; pointer-events: none;"></div>
                 ` : ''}
             </div>
         </div>
@@ -12605,8 +12605,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     padding: 0;
                 }
                 html, body {
-                    width: ${dim.pageW};
-                    height: ${dim.pageH};
+                    width: 100%;
+                    height: 100%;
                     margin: 0;
                     padding: 0;
                     background: #fff;
@@ -12614,7 +12614,6 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
                     -webkit-print-color-adjust: exact;
                     print-color-adjust: exact;
-                    overflow: hidden;
                     display: flex;
                     align-items: center;
                     justify-content: center;
