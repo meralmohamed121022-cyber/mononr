@@ -6264,35 +6264,44 @@
 
             let resultId;
 
-            // 1. التعامل مع جدول المريض (Patients Table)
+            // 1. التعامل مع جدول المريض (Patients Table) + مسح الوصفات القديمة بالتوازي عند التعديل
             if (window.isContinuingAdding === true || !editingPatientId) {
-                // إضافة سجل جديد
                 const { data, error } = await supabaseClient.from('patients').insert([patientData]).select().single();
                 if (error) throw error;
                 resultId = data.id;
             } else {
-                // تعديل سجل موجود
-                const { data, error } = await supabaseClient.from('patients').update(patientData).eq('id', editingPatientId).select().single();
-                if (error) throw error;
+                const [updateRes] = await Promise.all([
+                    supabaseClient.from('patients').update(patientData).eq('id', editingPatientId).select().single(),
+                    supabaseClient.from('prescriptions').delete().eq('patient_id', editingPatientId)
+                ]);
+                if (updateRes.error) throw updateRes.error;
                 resultId = editingPatientId;
-
-                // في حالة التعديل: نمسح الوصفات القديمة المرتبطة عشان نكتب الجديدة لضمان نظافة البيانات
-                await supabaseClient.from('prescriptions').delete().eq('patient_id', resultId);
             }
 
-            // 2. التعامل مع جدول الوصفات (Prescriptions Table)
+            // 2. إدخال الوصفات عبر مسارات متوازية سريعة (Parallel Lanes) مع حماية طول النص (VARCHAR 8)
             if (patient.prescriptions && patient.prescriptions.length > 0) {
-                const prescriptionsToInsert = patient.prescriptions.map(p => ({
-                    patient_id: resultId,
-                    prescription_number: p.number,
-                    // نربط التواريخ برضه جوه جدول الوصفات لو محتاجين تقارير دقيقة
-                    dispensing_date: patient.dispensingDate,
-                    next_refill_date: patient.nextRefillDate,
-                    note: p.note || ''
-                }));
+                const prescriptionsToInsert = patient.prescriptions
+                    .map(p => ({
+                        patient_id: resultId,
+                        prescription_number: String(p.number || '').trim().slice(0, 8),
+                        dispensing_date: patient.dispensingDate,
+                        next_refill_date: patient.nextRefillDate,
+                        note: p.note || ''
+                    }))
+                    .filter(r => r.prescription_number.length > 0);
 
-                const { error: prescError } = await supabaseClient.from('prescriptions').insert(prescriptionsToInsert);
-                if (prescError) throw prescError;
+                if (prescriptionsToInsert.length > 0) {
+                    const CHUNK = 10;
+                    const lanes = [];
+                    for (let i = 0; i < prescriptionsToInsert.length; i += CHUNK) {
+                        lanes.push(
+                            supabaseClient.from('prescriptions').insert(prescriptionsToInsert.slice(i, i + CHUNK))
+                        );
+                    }
+                    const results = await Promise.all(lanes);
+                    const failed = results.find(r => r.error);
+                    if (failed) throw failed.error;
+                }
             }
 
             window.isContinuingAdding = false;
@@ -6688,7 +6697,7 @@
                                 patients.unshift(mapPatientData(payload.new));
                                 // جلب الوصفات المرتبطة بالمريض الجديد لأن حدث INSERT لا يحتوي على جدول الوصفات
                                 const newInsertedId = payload.new.id;
-                                setTimeout(async () => {
+                                const fetchInsertedRx = async (attempt = 1) => {
                                     try {
                                         const targetP = patients.find(p => String(p.id) === String(newInsertedId));
                                         if (targetP && (!targetP.prescriptions || targetP.prescriptions.length === 0)) {
@@ -6703,10 +6712,13 @@
                                                 }));
                                                 updateStats();
                                                 displayPatients();
+                                            } else if (attempt < 3) {
+                                                setTimeout(() => fetchInsertedRx(attempt + 1), 350);
                                             }
                                         }
                                     } catch (e) { console.warn('Realtime rx fetch skip:', e); }
-                                }, 800);
+                                };
+                                setTimeout(() => fetchInsertedRx(1), 200);
                             }
                         } else if (payload.eventType === 'DELETE') {
                             // حذف المريض من المصفوفة
@@ -8243,8 +8255,18 @@
         let needRxCount = 0;
 
         validPatients.forEach(p => {
-            const refillDate = new Date(p.nextRefillDate);
-            const refillTime = new Date(refillDate.getFullYear(), refillDate.getMonth(), refillDate.getDate()).getTime();
+            if (!p.nextRefillDate) return;
+            const dateParts = String(p.nextRefillDate).slice(0, 10).split('-');
+            let refillTime = NaN;
+            if (dateParts.length === 3 && dateParts[0].length === 4) {
+                refillTime = new Date(Number(dateParts[0]), Number(dateParts[1]) - 1, Number(dateParts[2])).getTime();
+            } else {
+                const refillDate = new Date(p.nextRefillDate);
+                if (!isNaN(refillDate)) {
+                    refillTime = new Date(refillDate.getFullYear(), refillDate.getMonth(), refillDate.getDate()).getTime();
+                }
+            }
+            if (isNaN(refillTime)) return;
 
             // فحص النوت
             const hasRxNote = p.generalNote && p.generalNote.toUpperCase().includes('NEED NEW RX NO');
@@ -9055,26 +9077,31 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             }
         });
 
-        const patterns = { id: /^[1-4]\d{9}$/, rx: /^[a-z]\d{7}$/i, phone: /^(00966|966|0)?(5\d{8})$/ };
+        const patterns = { id: /^[1-4]\d{9}$/, rx: /^([a-z]\d{7}|\d{6,8})$/i, phone: /^(00966|966|0)?(5\d{8})$/ };
         const cleanString = (val) => (val === null || val === undefined) ? "" : String(val).trim();
 
         rawData.forEach((row, index) => {
-            let detectedId = "", detectedRx = "", detectedPhone = "", detectedTrxDate = "";
+            let detectedId = "", detectedRx = "", detectedPhone = "", detectedTrxDate = "", detectedName = "";
 
-            // 1. التعرف المرن على الأعمدة بالأولويات والأسماء (Insurance Approval, Membership ID, Loyalty Phone, Trx Date)
+            // 1. التعرف المرن على الأعمدة بالأولويات والأسماء (أي كان اسم الكولومن)
             const rawId = getBestColumnValue(row, [
                 'Insurance Approval', 'insurance_approval', 'insuranceapproval', 'nationalId', 'national_id',
-                'id', 'iqama', 'civil_id', 'رقم الهوية', 'الهوية'
+                'nid', 'identity', 'id', 'iqama', 'civil_id', 'رقم الهوية', 'الهوية', 'رقم الإقامة'
             ], ['Is Insurance Approval', 'isinsuranceapproval']);
 
             const rawRx = getBestColumnValue(row, [
                 'Membership ID', 'membership_id', 'membershipid', 'prescriptionNumber', 'prescription_number',
-                'prescription', 'rx', 'rx number', 'رقم الوصفة', 'الوصفة'
+                'prescription', 'erx', 'rx', 'rx number', 'refill', 'رقم الوصفة', 'الوصفة'
+            ]);
+
+            const rawName = getBestColumnValue(row, [
+                'Loyalty Name', 'loyalty_name', 'loyaltyname', 'patientName', 'patient_name',
+                'customer name', 'customer_name', 'name', 'اسم المريض', 'الاسم'
             ]);
 
             const rawPhone = getBestColumnValue(row, [
                 'Loyalty Phone', 'loyalty_phone', 'loyaltyphone', 'phone', 'phoneNumber',
-                'mobile', 'mobile number', 'رقم الجوال', 'الجوال'
+                'mobile', 'mobile number', 'رقم الجوال', 'الجوال', 'الهاتف'
             ]);
 
             const rawDate = getBestColumnValue(row, [
@@ -9089,8 +9116,13 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             }
 
             if (rawRx) {
-                const sRx = cleanString(rawRx);
-                if (patterns.rx.test(sRx) || sRx.length >= 4) detectedRx = sRx.toLowerCase();
+                const sRx = cleanString(rawRx).replace(/\s+/g, '');
+                if (patterns.rx.test(sRx)) detectedRx = sRx.toLowerCase();
+                else if (sRx.length >= 4) detectedRx = sRx.slice(0, 8).toLowerCase();
+            }
+
+            if (rawName) {
+                detectedName = cleanString(rawName);
             }
 
             if (rawPhone) {
@@ -9138,6 +9170,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     if (!validPatients[uniqueKey]) {
                         validPatients[uniqueKey] = {
                             nationalId: detectedId,
+                            patientName: detectedName || existingMatch.patient.patientName || '',
                             phoneNumber: detectedPhone || existingMatch.patient.phoneNumber,
                             dispensingDate: detectedTrxDate,
                             nextRefillDate: nextRefill,
@@ -9187,6 +9220,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 if (!validPatients[uniqueKey]) {
                     validPatients[uniqueKey] = {
                         nationalId: detectedId,
+                        patientName: detectedName || '',
                         phoneNumber: detectedPhone,
                         dispensingDate: detectedTrxDate,
                         nextRefillDate: nextRefill,
@@ -9437,6 +9471,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                         patientsToInsert.push({
                             pharmacy_id: currentUser.id,
                             national_id: data.nationalId,
+                            patient_name: data.patientName || '',
                             phone_number: data.phoneNumber || '',
                             dispensing_date: dispDate,
                             next_refill_date: nextDate,
@@ -9456,34 +9491,76 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 }
             });
 
-            if (updatePromises.length > 0) await Promise.all(updatePromises);
+            if (updatePromises.length > 0) {
+                for (let i = 0; i < updatePromises.length; i += 12) {
+                    await Promise.all(updatePromises.slice(i, i + 12));
+                }
+            }
             if (patientsToInsert.length > 0) {
-                const { data: saved, error } = await supabaseClient.from('patients').insert(patientsToInsert).select();
-                if (error) throw error;
+                // تقسيم الإضافة على مسارات متوازية سريعة (80 صف في الدفعة) + حماية طول الحقول (VARCHAR 8)
+                const safePatients = patientsToInsert.map(pt => ({
+                    ...pt,
+                    national_id: pt.national_id ? String(pt.national_id).trim().slice(0, 20) : null,
+                    phone_number: pt.phone_number ? String(pt.phone_number).trim().slice(0, 20) : ''
+                }));
+
+                const PT_CHUNK = 80;
+                const ptLanes = [];
+                for (let i = 0; i < safePatients.length; i += PT_CHUNK) {
+                    ptLanes.push(supabaseClient.from('patients').insert(safePatients.slice(i, i + PT_CHUNK)).select());
+                }
+                const ptResults = await Promise.all(ptLanes);
+                const ptFailed = ptResults.find(r => r.error);
+                if (ptFailed) throw ptFailed.error;
+                const saved = ptResults.flatMap(r => r.data || []);
+
                 const rxRows = saved.map((p, idx) => {
                     const map = actionMapping[idx] || actionMapping.find(m => m.nationalId === p.national_id);
                     counters.new++;
+                    const cleanRx = map && map.rx ? String(map.rx).trim().slice(0, 8) : '';
                     return {
                         patient_id: p.id,
-                        prescription_number: map ? map.rx : '',
+                        prescription_number: cleanRx,
                         dispensing_date: map ? map.dispensingDate : (p.dispensing_date || todayStr),
                         next_refill_date: map ? map.nextRefillDate : (p.next_refill_date || todayStr)
                     };
-                }).filter(r => r.prescription_number && String(r.prescription_number).trim() !== '');
+                }).filter(r => r.prescription_number.length > 0);
+
                 if (rxRows.length > 0) {
-                    const { error: rxError } = await supabaseClient.from('prescriptions').insert(rxRows);
-                    if (rxError) {
-                        console.error('❌ Prescriptions insert error:', rxError);
-                        throw rxError;
+                    const RX_CHUNK = 80;
+                    const rxLanes = [];
+                    for (let i = 0; i < rxRows.length; i += RX_CHUNK) {
+                        rxLanes.push(supabaseClient.from('prescriptions').insert(rxRows.slice(i, i + RX_CHUNK)));
+                    }
+                    const rxResults = await Promise.all(rxLanes);
+                    const rxFailed = rxResults.find(r => r.error);
+                    if (rxFailed) {
+                        console.error('❌ Prescriptions insert error:', rxFailed.error);
+                        throw rxFailed.error;
                     }
                 }
+
+                // دمج فوري في الذاكرة لعرض البطاقات والوصفات فوراً دون انتظار إعادة تحميل القاعدة كاملة
+                const rxByPatient = new Map();
+                rxRows.forEach(r => {
+                    if (!rxByPatient.has(r.patient_id)) rxByPatient.set(r.patient_id, []);
+                    rxByPatient.get(r.patient_id).push({ number: r.prescription_number, note: '' });
+                });
+                saved.forEach(row => {
+                    const mapped = mapPatientData(row);
+                    mapped.prescriptions = rxByPatient.get(row.id) || [];
+                    if (!patients.some(p => String(p.id) === String(mapped.id))) {
+                        patients.unshift(mapped);
+                    }
+                });
             }
 
-            await loadPatientsFromSupabase();
             updateStats();
             if (typeof displayPatients === 'function') displayPatients();
             showModal('✅ Done', `Processed: ${counters.new} New, ${counters.moved} Pulled, ${counters.active} Active, ${counters.updated} Updated.`, `<button class="btn-primary" onclick="closeModal(); switchTab('patients'); filterPatients('imported');">OK</button>`);
             container.innerHTML = '';
+            // مزامنة صامتة في الخلفية بدون تعطيل الواجهة
+            setTimeout(() => { loadPatientsFromSupabase().catch(() => {}); }, 300);
         } catch (e) {
             console.error(e);
             showModal('❌ Failed', e.message, '<button class="btn-primary" onclick="closeModal()">Try Again</button>');
