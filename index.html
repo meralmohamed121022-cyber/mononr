@@ -39,6 +39,9 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/tus-js-client@3.1.2/dist/tus.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Amiri:wght@400;700&family=Cairo:wght@400;700;900&family=Tajawal:wght@400;700;900&display=swap" rel="stylesheet">
     <style>
         * {
             margin: 0;
@@ -12043,6 +12046,33 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         return { size: '3x2', rotate: 0, scale: 95, chromeMode: false, chromePos: 'bottom' };
     };
 
+    window.getWasfatyPrintLayout = function() {
+        const prefs = window.getWasfatyPrintPrefs();
+        const sizeMap = {
+            '3x2': { pageW: '3in', pageH: '2in' },
+            '2x3': { pageW: '2in', pageH: '3in' },
+            '60x40': { pageW: '60mm', pageH: '40mm' },
+            '50x30': { pageW: '50mm', pageH: '30mm' },
+        };
+        const dim = prefs.chromeMode
+            ? { pageW: '4in', pageH: '6in' }
+            : (sizeMap[prefs.size] || sizeMap['3x2']);
+        const scaleRatio = (prefs.scale || 95) / 100;
+        const rotDeg = prefs.rotate || 0;
+        const posMap = {
+            bottom: 'align-items: flex-end; justify-content: center; padding-bottom: 0.08in;',
+            center: 'align-items: center; justify-content: center;',
+            top: 'align-items: flex-start; justify-content: center; padding-top: 0.06in;'
+        };
+        const chromeAlignCss = prefs.chromeMode
+            ? (posMap[prefs.chromePos] || posMap.bottom)
+            : 'align-items: center; justify-content: center;';
+        const bodyHeight = prefs.chromeMode ? '5.82in' : dim.pageH;
+        const labelW = prefs.chromeMode ? '3.85in' : '3in';
+        const labelH = prefs.chromeMode ? '1.88in' : '2in';
+        return { prefs, dim, scaleRatio, rotDeg, chromeAlignCss, bodyHeight, labelW, labelH };
+    };
+
     window.updateWasfatyPrintPref = function(key, val) {
         const prefs = window.getWasfatyPrintPrefs();
         if (key === 'chromeMode') prefs.chromeMode = Boolean(val);
@@ -12593,29 +12623,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         }
 
         const bodyHtml = generateSingleThermalLabelBody(d);
-        const prefs = window.getWasfatyPrintPrefs();
-        const sizeMap = {
-            '3x2': { pageW: '3in', pageH: '2in' },
-            '2x3': { pageW: '2in', pageH: '3in' },
-            '60x40': { pageW: '60mm', pageH: '40mm' },
-            '50x30': { pageW: '50mm', pageH: '30mm' },
-        };
-        const dim = prefs.chromeMode
-            ? { pageW: '4in', pageH: '6in' }
-            : (sizeMap[prefs.size] || sizeMap['3x2']);
-        const scaleRatio = (prefs.scale || 95) / 100;
-        const rotDeg = prefs.rotate || 0;
-        const posMap = {
-            bottom: 'align-items: flex-end; justify-content: center; padding-bottom: 0.08in;',
-            center: 'align-items: center; justify-content: center;',
-            top: 'align-items: flex-start; justify-content: center; padding-top: 0.06in;'
-        };
-        const chromeAlignCss = prefs.chromeMode
-            ? (posMap[prefs.chromePos] || posMap.bottom)
-            : 'align-items: center; justify-content: center;';
-        const bodyHeight = prefs.chromeMode ? '5.82in' : dim.pageH;
-        const labelW = prefs.chromeMode ? '3.85in' : '3in';
-        const labelH = prefs.chromeMode ? '1.88in' : '2in';
+        const { dim, scaleRatio, rotDeg, chromeAlignCss, bodyHeight, labelW, labelH } = window.getWasfatyPrintLayout();
 
         const labelHtml = `
         <!DOCTYPE html>
@@ -12856,6 +12864,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
         const bodyHtml = generateSingleThermalLabelBody(patientData);
         const qNum = patientData.queueNumber || patientData.queueNum || '';
+        const { dim, scaleRatio, rotDeg, chromeAlignCss, bodyHeight, labelW, labelH } = window.getWasfatyPrintLayout();
 
         const labelHtml = `
         <!DOCTYPE html>
@@ -12865,7 +12874,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             <title>Label #${qNum}</title>
             <style>
                 @page {
-                    size: 3in 2in;
+                    size: ${dim.pageW} ${dim.pageH};
                     margin: 0;
                 }
                 * {
@@ -12874,8 +12883,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     padding: 0;
                 }
                 html, body {
-                    width: 3in;
-                    height: 2in;
+                    width: ${dim.pageW};
+                    height: ${bodyHeight};
                     margin: 0;
                     padding: 0;
                     background: #fff;
@@ -12884,15 +12893,20 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     -webkit-print-color-adjust: exact;
                     print-color-adjust: exact;
                     overflow: hidden;
+                    display: flex;
+                    ${chromeAlignCss}
                 }
                 .label-body {
-                    width: 3in;
-                    height: 2in;
+                    width: ${labelW};
+                    height: ${labelH};
                     box-sizing: border-box;
                     padding: 4px 6px;
                     display: flex;
                     flex-direction: column;
                     justify-content: space-between;
+                    transform: scale(${scaleRatio}) rotate(${rotDeg}deg);
+                    transform-origin: center center;
+                    flex-shrink: 0;
                 }
             </style>
         </head>
@@ -12950,7 +12964,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             printFrame.style.pointerEvents = 'none';
         }
 
-        const labelsHtml = selectedPatients.map(p => generateSingleThermalLabelBody(p)).join('\n');
+        const { dim, scaleRatio, rotDeg, chromeAlignCss, bodyHeight, labelW, labelH } = window.getWasfatyPrintLayout();
+        const labelsHtml = selectedPatients.map(p => `<div class="label-page">${generateSingleThermalLabelBody(p)}</div>`).join('\n');
 
         const fullDocumentHtml = `
         <!DOCTYPE html>
@@ -12960,7 +12975,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             <title>طباعة ملصقات (${selectedPatients.length})</title>
             <style>
                 @page {
-                    size: 3in 2in;
+                    size: ${dim.pageW} ${dim.pageH};
                     margin: 0;
                 }
                 * {
@@ -12969,7 +12984,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     padding: 0;
                 }
                 html, body {
-                    width: 3in;
+                    width: ${dim.pageW};
                     margin: 0;
                     padding: 0;
                     background: #fff;
@@ -12978,21 +12993,31 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     -webkit-print-color-adjust: exact;
                     print-color-adjust: exact;
                 }
+                .label-page {
+                    width: ${dim.pageW};
+                    height: ${bodyHeight};
+                    display: flex;
+                    ${chromeAlignCss}
+                    page-break-after: always;
+                    break-after: page;
+                    overflow: hidden;
+                }
+                .label-page:last-child {
+                    page-break-after: auto;
+                    break-after: auto;
+                }
                 .label-body {
-                    width: 3in;
-                    height: 2in;
+                    width: ${labelW};
+                    height: ${labelH};
                     box-sizing: border-box;
                     padding: 4px 6px;
                     display: flex;
                     flex-direction: column;
                     justify-content: space-between;
-                    page-break-after: always;
-                    break-after: page;
+                    transform: scale(${scaleRatio}) rotate(${rotDeg}deg);
+                    transform-origin: center center;
+                    flex-shrink: 0;
                     overflow: hidden;
-                }
-                .label-body:last-child {
-                    page-break-after: auto;
-                    break-after: auto;
                 }
             </style>
         </head>
@@ -13252,6 +13277,48 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     // ========================================================
 
     window.currentWritePrinter = localStorage.getItem('mono_write_printer') || 'wasfaty';
+    window.currentWriteBold = localStorage.getItem('mono_write_bold') !== '0';
+    window.currentWriteFont = localStorage.getItem('mono_write_font') || 'cairo';
+
+    const WRITE_FONT_MAP = {
+        default: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif",
+        cairo: "'Cairo', Tahoma, Arial, sans-serif",
+        tajawal: "'Tajawal', Tahoma, Arial, sans-serif",
+        almarai: "'Almarai', Tahoma, Arial, sans-serif",
+        amiri: "'Amiri', 'Traditional Arabic', serif"
+    };
+
+    function getWriteFontCss() {
+        const fontFamily = WRITE_FONT_MAP[window.currentWriteFont] || WRITE_FONT_MAP.cairo;
+        const isBold = window.currentWriteBold !== false;
+        const fontWeight = isBold ? '900' : '400';
+        const textStroke = isBold ? '-webkit-text-stroke: 0.35px currentColor; text-shadow: 0.25px 0 0 currentColor;' : '';
+        return { fontFamily, fontWeight, textStroke, isBold };
+    }
+
+    function toggleWriteBold() {
+        window.currentWriteBold = !(window.currentWriteBold !== false);
+        localStorage.setItem('mono_write_bold', window.currentWriteBold ? '1' : '0');
+        const btn = document.getElementById('writeBoldBtn');
+        if (btn) {
+            btn.style.background = window.currentWriteBold ? '#0f172a' : '#f8fafc';
+            btn.style.color = window.currentWriteBold ? '#ffffff' : '#475569';
+            btn.style.borderColor = window.currentWriteBold ? '#0f172a' : '#cbd5e1';
+        }
+        const txt = document.getElementById('writeTextInput');
+        if (txt) txt.style.fontWeight = window.currentWriteBold ? '900' : '400';
+        updateWritePrintPreview();
+    }
+    window.toggleWriteBold = toggleWriteBold;
+
+    function onWriteFontChange(fontKey) {
+        window.currentWriteFont = WRITE_FONT_MAP[fontKey] ? fontKey : 'default';
+        localStorage.setItem('mono_write_font', window.currentWriteFont);
+        const txt = document.getElementById('writeTextInput');
+        if (txt) txt.style.fontFamily = WRITE_FONT_MAP[window.currentWriteFont] || WRITE_FONT_MAP.default;
+        updateWritePrintPreview();
+    }
+    window.onWriteFontChange = onWriteFontChange;
 
     function onWriteFontSizeChange(val) {
         const numVal = Math.max(10, Math.min(95, parseInt(val) || 16));
@@ -13293,6 +13360,22 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                                     style="flex: 1; padding: 9px 10px; border: ${isInvoice ? '2px solid #0d9488' : '1.5px solid #cbd5e1'}; background: ${isInvoice ? '#ccfbf1' : '#f8fafc'}; color: ${isInvoice ? '#0f766e' : '#64748b'}; border-radius: 10px; font-weight: 800; font-size: 12.5px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;">
                                 <span>🧾 طابعة الفواتير (80mm)</span>
                             </button>
+                        </div>
+
+                        <!-- إعداد طباعة جوجل كروم المشترك (USER 4×6) -->
+                        <div id="writeWasfatyChromeBox" style="display: ${isInvoice ? 'none' : 'flex'}; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #f0f9ff; border: 1.5px solid #bae6fd; border-radius: 10px; padding: 7px 10px;">
+                            <label style="display: inline-flex; align-items: center; gap: 6px; background: #ffffff; border: 1.5px solid #0284c7; border-radius: 999px; padding: 3px 10px; cursor: pointer; font-size: 11.5px; font-weight: 800; color: #0369a1;">
+                                <input type="checkbox" id="writeChromeModeCb" ${window.getWasfatyPrintPrefs().chromeMode ? 'checked' : ''} onchange="updateWasfatyPrintPref('chromeMode', this.checked)" style="accent-color: #0284c7; width: 14px; height: 14px;" />
+                                <span>🌐 طباعة من جوجل كروم (USER 4×6)</span>
+                            </label>
+                            <div style="display: inline-flex; align-items: center; gap: 5px;">
+                                <label style="font-size: 10.5px; font-weight: 800; color: #0369a1;">الموضع (4×6):</label>
+                                <select id="writeChromePosSelect" onchange="updateWasfatyPrintPref('chromePos', this.value)" style="height: 28px; border-radius: 6px; border: 1px solid #93c5fd; font-size: 11px; font-weight: 700; padding: 0 6px; background: #fff;">
+                                    <option value="bottom" ${window.getWasfatyPrintPrefs().chromePos === 'bottom' ? 'selected' : ''}>أسفل (Bottom)</option>
+                                    <option value="center" ${window.getWasfatyPrintPrefs().chromePos === 'center' ? 'selected' : ''}>المنتصف</option>
+                                    <option value="top" ${window.getWasfatyPrintPrefs().chromePos === 'top' ? 'selected' : ''}>أعلى (Top)</option>
+                                </select>
+                            </div>
                         </div>
 
                         <!-- وضع التحويل بين الصيدليات (From / To / OTP بالإنجليزي) -->
@@ -13372,10 +13455,10 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                             </div>
                             <textarea id="writeTextInput" rows="3" oninput="updateWritePrintPreview()" 
                                       placeholder="اكتب هنا أي شيء تريده... مثلاً:&#10;2026&#10;أو: رقم الوصفة 95821034" 
-                                      style="width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 14px; font-weight: 700; line-height: 1.4; outline: none; transition: border-color 0.2s; resize: vertical;">${initialText}</textarea>
+                                      style="width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 14px; font-family: ${getWriteFontCss().fontFamily}; font-weight: ${getWriteFontCss().fontWeight}; line-height: 1.4; outline: none; transition: border-color 0.2s; resize: vertical;">${initialText}</textarea>
                         </div>
 
-                        <!-- لوحة التحكم في حجم الخط بحرية كاملة -->
+                        <!-- لوحة التحكم في حجم الخط ونوعه والبولد -->
                         <div style="background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 9px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
                             <div style="display: flex; justify-content: space-between; align-items: center;">
                                 <label style="font-size: 11.5px; font-weight: 800; color: #1e293b;">🔤 حجم الخط (كبر وصغر بحرية تامة):</label>
@@ -13395,6 +13478,23 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                                 <button type="button" onclick="onWriteFontSizeChange(36)" style="flex: 1; padding: 3px 0; font-size: 10px; font-weight: 800; border: 1.5px solid #0284c7; border-radius: 5px; background: #e0f2fe; color: #0369a1; cursor: pointer;">كبير 36</button>
                                 <button type="button" onclick="onWriteFontSizeChange(54)" style="flex: 1; padding: 3px 0; font-size: 10px; font-weight: 800; border: 1.5px solid #0d9488; border-radius: 5px; background: #ccfbf1; color: #0f766e; cursor: pointer;">ضخم 54</button>
                                 <button type="button" onclick="onWriteFontSizeChange(75)" style="flex: 1; padding: 3px 0; font-size: 10px; font-weight: 900; border: 1.5px solid #7c3aed; border-radius: 5px; background: #ede9fe; color: #6d28d9; cursor: pointer;">عملاق 75</button>
+                            </div>
+
+                            <!-- البولد ونوع الخط العربي -->
+                            <div style="display: flex; gap: 6px; align-items: center; padding-top: 4px; border-top: 1px dashed #e2e8f0;">
+                                <button type="button" id="writeBoldBtn" onclick="toggleWriteBold()"
+                                        style="padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 900; cursor: pointer; border: 1.5px solid ${getWriteFontCss().isBold ? '#0f172a' : '#cbd5e1'}; background: ${getWriteFontCss().isBold ? '#0f172a' : '#f8fafc'}; color: ${getWriteFontCss().isBold ? '#ffffff' : '#475569'}; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;">
+                                    <span style="font-family: Georgia, serif; font-size: 13px;">B</span>
+                                    <span>عريض (Bold)</span>
+                                </button>
+                                <select id="writeFontSelect" onchange="onWriteFontChange(this.value)"
+                                        style="flex: 1; padding: 5px 8px; border: 1.5px solid #cbd5e1; border-radius: 6px; font-size: 11.5px; font-weight: 700; background: #fff; cursor: pointer;">
+                                    <option value="cairo" ${window.currentWriteFont === 'cairo' ? 'selected' : ''}>خط كايرو (Cairo - عربي واضح)</option>
+                                    <option value="tajawal" ${window.currentWriteFont === 'tajawal' ? 'selected' : ''}>خط تجوّل (Tajawal - عربي عصري)</option>
+                                    <option value="almarai" ${window.currentWriteFont === 'almarai' ? 'selected' : ''}>خط المراعي (Almarai)</option>
+                                    <option value="amiri" ${window.currentWriteFont === 'amiri' ? 'selected' : ''}>خط أميري (Amiri - كلاسيكي)</option>
+                                    <option value="default" ${window.currentWriteFont === 'default' ? 'selected' : ''}>الخط الافتراضي (System)</option>
+                                </select>
                             </div>
                         </div>
 
@@ -13522,6 +13622,11 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             btnInvoice.style.background = isInvoice ? '#ccfbf1' : '#f8fafc';
             btnInvoice.style.color = isInvoice ? '#0f766e' : '#64748b';
             btnInvoice.style.boxShadow = isInvoice ? '0 2px 8px rgba(13,148,136,0.25)' : 'none';
+        }
+
+        const writeChromeBox = document.getElementById('writeWasfatyChromeBox');
+        if (writeChromeBox) {
+            writeChromeBox.style.display = isInvoice ? 'none' : 'flex';
         }
 
         if (previewBadge) {
@@ -13666,6 +13771,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const showTitle = document.getElementById('writeShowTitle')?.checked ?? true;
         const fontSizePx = (document.getElementById('writeFontSizeNum')?.value || 22) + 'px';
         const textAlign = document.getElementById('writeTextAlign')?.value || 'center';
+        const { fontFamily, fontWeight, textStroke } = getWriteFontCss();
 
         // توليد باركود تلقائي فقط إذا كان خيار إظهار الباركود مفعلاً
         let barcodeSvg = '';
@@ -13695,14 +13801,14 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         if (!isInvoice) {
             // معاينة طابعة وصفتي (3x2 بوصة)
             previewContainer.innerHTML = `
-                <div style="width: 275px; height: 185px; background: #fff; border: 2px solid #0f172a; border-radius: 6px; box-sizing: border-box; padding: 6px 8px; display: flex; flex-direction: column; justify-content: space-between; font-family: sans-serif; color: #000; box-shadow: 0 4px 15px rgba(0,0,0,0.12); position: relative; overflow: hidden;" dir="rtl">
+                <div style="width: 275px; height: 185px; background: #fff; border: 2px solid #0f172a; border-radius: 6px; box-sizing: border-box; padding: 6px 8px; display: flex; flex-direction: column; justify-content: space-between; font-family: ${fontFamily}; color: #000; box-shadow: 0 4px 15px rgba(0,0,0,0.12); position: relative; overflow: hidden;" dir="rtl">
                     ${(showTitle && title) ? `
                     <div style="font-size: 11px; font-weight: 900; text-align: center; border-bottom: 1.5px solid #000; padding-bottom: 2px; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                         ${title}
                     </div>` : ''}
                     
                     <div style="flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: ${textAlign === 'center' ? 'center' : (textAlign === 'right' ? 'flex-start' : 'flex-end')}; text-align: ${textAlign}; overflow: hidden; padding: 2px 0;">
-                        <div style="font-size: ${fontSizePx}; font-weight: 900; line-height: 1.15; color: ${text ? '#000' : '#94a3b8'}; word-break: break-word; width: 100%;">
+                        <div style="font-size: ${fontSizePx}; font-family: ${fontFamily}; font-weight: ${fontWeight}; ${textStroke} line-height: 1.15; color: ${text ? '#000' : '#94a3b8'}; word-break: break-word; width: 100%;">
                             ${safeText}
                         </div>
                     </div>
@@ -13722,13 +13828,13 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         } else {
             // معاينة طابعة الفاتورة (80mm)
             previewContainer.innerHTML = `
-                <div style="width: 250px; background: #fff; border: 2px solid #0f172a; border-radius: 6px; box-sizing: border-box; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-family: sans-serif; color: #000; box-shadow: 0 4px 15px rgba(0,0,0,0.12);" dir="rtl">
+                <div style="width: 250px; background: #fff; border: 2px solid #0f172a; border-radius: 6px; box-sizing: border-box; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-family: ${fontFamily}; color: #000; box-shadow: 0 4px 15px rgba(0,0,0,0.12);" dir="rtl">
                     ${(showTitle && title) ? `
                     <div style="font-size: 13px; font-weight: 900; text-align: center; border-bottom: 2px dashed #000; padding-bottom: 5px;">
                         ${title}
                     </div>` : ''}
                     
-                    <div style="text-align: ${textAlign}; font-size: ${fontSizePx}; font-weight: 900; line-height: 1.25; color: ${text ? '#000' : '#94a3b8'}; word-break: break-word; padding: 4px 0;">
+                    <div style="text-align: ${textAlign}; font-size: ${fontSizePx}; font-family: ${fontFamily}; font-weight: ${fontWeight}; ${textStroke} line-height: 1.25; color: ${text ? '#000' : '#94a3b8'}; word-break: break-word; padding: 4px 0;">
                         ${safeText}
                     </div>
 
@@ -13764,6 +13870,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const showDate = document.getElementById('writeShowDate')?.checked ?? true;
         const fontSizePx = (document.getElementById('writeFontSizeNum')?.value || 22) + 'px';
         const textAlign = document.getElementById('writeTextAlign')?.value || 'center';
+        const { fontFamily, fontWeight, textStroke } = getWriteFontCss();
 
         const now = new Date();
         const dNum = String(now.getDate()).padStart(2, '0');
@@ -13812,6 +13919,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         }
 
         let printHtml = '';
+        const { dim, scaleRatio, rotDeg, chromeAlignCss, bodyHeight, labelW, labelH } = window.getWasfatyPrintLayout();
+        const googleFontsLink = '<link href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&family=Amiri:wght@400;700&family=Cairo:wght@400;700;900&family=Tajawal:wght@400;700;900&display=swap" rel="stylesheet">';
 
         if ((isTransfer || isNearExpiry) && !isInvoice) {
             const innerCard = isTransfer
@@ -13831,18 +13940,19 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     showDate,
                     true
                   );
-            printHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>MONO Label</title><style>@page{size:3in 2in;margin:0;}*{box-sizing:border-box;margin:0;padding:0;}html,body{width:3in;height:2in;padding:3px;background:#fff;}</style></head><body>${innerCard}</body></html>`;
+            printHtml = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>MONO Label</title><style>@page{size:${dim.pageW} ${dim.pageH};margin:0;}*{box-sizing:border-box;margin:0;padding:0;}html,body{width:${dim.pageW};height:${bodyHeight};margin:0;padding:0;background:#fff;display:flex;${chromeAlignCss}overflow:hidden;}.write-card-wrap{width:${labelW};height:${labelH};padding:3px;transform:scale(${scaleRatio}) rotate(${rotDeg}deg);transform-origin:center center;flex-shrink:0;}</style></head><body><div class="write-card-wrap">${innerCard}</div></body></html>`;
         } else if (!isInvoice) {
-            // طباعة وصفتي (3x2 بوصة)
+            // طباعة وصفتي (3x2 بوصة أو 4x6 جوجل كروم)
             printHtml = `
             <!DOCTYPE html>
             <html lang="ar">
             <head>
                 <meta charset="utf-8">
                 <title>طبعة وصفتي - رايت</title>
+                ${googleFontsLink}
                 <style>
                     @page {
-                        size: 3in 2in;
+                        size: ${dim.pageW} ${dim.pageH};
                         margin: 0;
                     }
                     * {
@@ -13851,25 +13961,30 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                         padding: 0;
                     }
                     html, body {
-                        width: 3in;
-                        height: 2in;
+                        width: ${dim.pageW};
+                        height: ${bodyHeight};
                         margin: 0;
                         padding: 0;
                         background: #fff;
                         color: #000;
-                        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+                        font-family: ${fontFamily};
                         -webkit-print-color-adjust: exact;
                         print-color-adjust: exact;
                         overflow: hidden;
+                        display: flex;
+                        ${chromeAlignCss}
                     }
                     .label-body {
-                        width: 3in;
-                        height: 2in;
+                        width: ${labelW};
+                        height: ${labelH};
                         box-sizing: border-box;
                         padding: 4px 6px;
                         display: flex;
                         flex-direction: column;
                         justify-content: space-between;
+                        transform: scale(${scaleRatio}) rotate(${rotDeg}deg);
+                        transform-origin: center center;
+                        flex-shrink: 0;
                     }
                 </style>
             </head>
@@ -13881,7 +13996,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     </div>` : ''}
 
                     <div style="flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: center; text-align: ${textAlign}; overflow: hidden; padding: 2px 0;">
-                        <div style="font-size: ${fontSizePx}; font-weight: 900; line-height: 1.15; word-break: break-word;">
+                        <div style="font-size: ${fontSizePx}; font-family: ${fontFamily}; font-weight: ${fontWeight}; ${textStroke} line-height: 1.15; word-break: break-word;">
                             ${safeText}
                         </div>
                     </div>
@@ -13908,6 +14023,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             <head>
                 <meta charset="utf-8">
                 <title>طبعة الفاتورة - رايت</title>
+                ${googleFontsLink}
                 <style>
                     @page {
                         size: 80mm auto;
@@ -13924,7 +14040,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                         padding: 0;
                         background: #fff;
                         color: #000;
-                        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+                        font-family: ${fontFamily};
                         -webkit-print-color-adjust: exact;
                         print-color-adjust: exact;
                     }
@@ -13945,7 +14061,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                         ${title}
                     </div>` : ''}
 
-                    <div style="text-align: ${textAlign}; font-size: ${fontSizePx}; font-weight: 900; line-height: 1.35; word-break: break-word; margin: 8px 0;">
+                    <div style="text-align: ${textAlign}; font-size: ${fontSizePx}; font-family: ${fontFamily}; font-weight: ${fontWeight}; ${textStroke} line-height: 1.35; word-break: break-word; margin: 8px 0;">
                         ${safeText}
                     </div>
 
