@@ -6340,6 +6340,37 @@
             throw error;
         }
     }
+    function isHiddenFromPatients(p) {
+        return Boolean(p && String(p.generalNote || p.general_note || '').includes('[HIDDEN_PATIENT]'));
+    }
+
+    async function safeDeletePatientFromPatientsTab(patientId) {
+        const pId = String(patientId);
+        const patient = patients.find(p => String(p.id) === pId);
+        const isInQueue = Boolean((patient && patient.inQueue) || dispensingQueue.some(q => String(q.id) === pId));
+
+        if (isInQueue) {
+            // المريض موجود في طابور الصرف: لا نحذف السجل من قاعدة البيانات حتى لا يختفي من الطابور
+            const cleanNote = String((patient && patient.generalNote) || '').trim();
+            const hiddenNote = cleanNote.includes('[HIDDEN_PATIENT]')
+                ? cleanNote
+                : (cleanNote ? `[HIDDEN_PATIENT] ${cleanNote}` : '[HIDDEN_PATIENT]');
+
+            const { error } = await supabaseClient
+                .from('patients')
+                .update({ general_note: hiddenNote })
+                .eq('id', pId);
+            if (error) throw error;
+
+            const qItem = dispensingQueue.find(q => String(q.id) === pId);
+            if (qItem) qItem.generalNote = hiddenNote;
+        } else {
+            await deletePatientFromSupabase(pId);
+        }
+
+        patients = patients.filter(p => String(p.id) !== pId);
+    }
+
     async function deletePatientFromSupabase(patientId) {
         try {
             console.log(`🗑️ Attempting to delete patient: ${patientId}`);
@@ -6385,8 +6416,7 @@
             closeModal();
             showToast('Deleting...');
             try {
-                await deletePatientFromSupabase(pId);
-                patients = patients.filter(p => String(p.id) !== pId);
+                await safeDeletePatientFromPatientsTab(pId);
                 updateStats();
                 displayPatients();
                 showToast('Deleted Successfully! 🗑️');
@@ -6443,8 +6473,7 @@
 
         try {
             for (let id of idsToDelete) {
-                patients = patients.filter(p => String(p.id) !== String(id));
-                await supabaseClient.from('patients').delete().eq('id', id);
+                await safeDeletePatientFromPatientsTab(id);
             }
             showToast('✅ All displayed patients deleted successfully.');
             displayPatients();
@@ -6751,6 +6780,9 @@
                             // حذف المريض من المصفوفة
                             patients = patients.filter(p => p.id !== payload.old.id);
                         }
+
+                        // استبعاد المرضى المخفيين من تاب Patients مع إبقائهم في الطابور
+                        patients = patients.filter(p => !isHiddenFromPatients(p));
 
                         // 2. 🚨 إعادة الرسم الفوري (بدون عمل Load كامل)
                         // ده اللي هيخلي الكارت يختفي فوراً لو تاريخه اتحدث لموعد غير "اليوم"
@@ -9961,8 +9993,9 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             if (qError) throw qError;
 
             // وضع داتا الطابور فوراً للبدء
-            patients = queueData.map(p => mapPatientData(p));
-            dispensingQueue = [...patients];
+            const mappedQueue = queueData.map(p => mapPatientData(p));
+            dispensingQueue = [...mappedQueue];
+            patients = mappedQueue.filter(p => !isHiddenFromPatients(p));
 
             updateStats();
             renderDispensingQueue();
@@ -9997,6 +10030,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 const newMapped = batchData.map(p => mapPatientData(p));
 
                 newMapped.forEach(newP => {
+                    if (isHiddenFromPatients(newP)) return;
                     const existingIdx = patients.findIndex(p => String(p.id) === String(newP.id));
                     if (existingIdx === -1) {
                         patients.push(newP);
