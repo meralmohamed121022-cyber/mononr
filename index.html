@@ -4878,7 +4878,8 @@
                     <div class="form-group">
                         <label class="form-label"><span style="font-size: 18px; margin-right: 8px;">📱</span> Phone Number
                             (Optional)</label>
-                        <input type="text" class="form-input" id="phoneNumber" placeholder="05xxxxxxxx" maxlength="10">
+                        <input type="text" class="form-input" id="phoneNumber" placeholder="05xxxxxxxx / 9665xxxxxxxx" maxlength="20"
+                               oninput="autoFormatPhoneInput(this)" onblur="this.value = normalizeSaudiPhone(this.value)">
                     </div>
                 </div>
 
@@ -4893,6 +4894,29 @@
                     Prescription
                 </div>
                 <div id="prescriptionsContainer"></div>
+
+                <!-- Notes & Quick Notes Section -->
+                <div class="form-group" style="margin-top: 10px; background: #fffdf5; border: 1.5px solid #fde68a; border-radius: 12px; padding: 12px;">
+                    <label class="form-label" style="color: #b45309; margin-bottom: 6px; display: flex; align-items: center; gap: 6px;">
+                        <span>📝</span> Notes & Quick Notes (Optional)
+                    </label>
+                    <textarea id="generalNote" class="form-input" rows="2" placeholder="اكتب ملاحظة أو اختر من الملاحظات السريعة بالأسفل..."
+                              style="width: 100%; box-sizing: border-box; resize: vertical; margin-bottom: 8px;"></textarea>
+                    <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+                        <button type="button" onclick="addQuickNoteToForm('👑 VVIP')" class="quick-note-chip">👑 VVIP</button>
+                        <button type="button" onclick="addQuickNoteToForm('⭐ VIP')" class="quick-note-chip">⭐ VIP</button>
+                        <button type="button" onclick="addQuickNoteToForm('⚠️ NEED NEW RX NO')" class="quick-note-chip">⚠️ NEED NEW RX NO</button>
+                        <button type="button" onclick="addQuickNoteToForm('📡 SENSOR')" class="quick-note-chip">📡 SENSOR</button>
+                        <button type="button" onclick="addQuickNoteToForm('💉 INSULIN')" class="quick-note-chip">💉 INSULIN</button>
+                        <button type="button" onclick="addQuickNoteToForm('🧠 KEPPRA')" class="quick-note-chip">🧠 KEPPRA</button>
+                        <button type="button" onclick="addQuickNoteToForm('💊 HEROX')" class="quick-note-chip">💊 HEROX</button>
+                        <button type="button" onclick="addQuickNoteToForm('🫀 BRILINTA')" class="quick-note-chip">🫀 BRILINTA</button>
+                        <button type="button" onclick="addQuickNoteToForm('🩸 ELIQUIS')" class="quick-note-chip">🩸 ELIQUIS</button>
+                        <button type="button" onclick="addQuickNoteToForm('📞 NO ANSWER')" class="quick-note-chip">📞 NO ANSWER</button>
+                        <button type="button" onclick="addQuickNoteToForm('❌ REJECTED')" class="quick-note-chip">❌ REJECTED</button>
+                    </div>
+                </div>
+
                 <button class="btn-primary" onclick="savePatient()" id="saveBtn">
                     <span id="saveBtnIcon">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -7118,7 +7142,9 @@
     async function savePatient() {
         let scannerInput = document.getElementById('scannerInput') ? document.getElementById('scannerInput').value.trim() : "";
         let nationalId = document.getElementById('nationalId').value.trim();
-        let phoneNumber = document.getElementById('phoneNumber').value.trim();
+        let phoneNumber = normalizeSaudiPhone(document.getElementById('phoneNumber').value.trim());
+        const phoneInputEl = document.getElementById('phoneNumber');
+        if (phoneInputEl && phoneNumber) phoneInputEl.value = phoneNumber;
         
         const dispDisplay = document.getElementById('dispensingDate-display');
         const nextDisplay = document.getElementById('nextRefillDate-display');
@@ -7213,7 +7239,7 @@
             refillPeriod: selectedRefillDays,
             nextRefillDate: nextRefillDate,
             prescriptions: prescriptions,
-            generalNote: "", // Notes removed from UI
+            generalNote: document.getElementById('generalNote') ? document.getElementById('generalNote').value.trim() : "",
             imported: false,
             createdAt: editingPatientId ? patients.find(p => p.id === editingPatientId).createdAt : new Date().toISOString(),
             updatedAt: new Date().toISOString()
@@ -7268,6 +7294,7 @@
         }
         document.getElementById('nationalId').value = '';
         document.getElementById('phoneNumber').value = '';
+        if (document.getElementById('generalNote')) document.getElementById('generalNote').value = '';
         document.getElementById('dispensingDate').valueAsDate = new Date();
         document.getElementById('prescriptionsContainer').innerHTML = '';
         document.getElementById('saveButtonText').textContent = 'ADD PATIENT';
@@ -7883,10 +7910,27 @@
     `;
 
         const notesContent = patient.generalNote ? processNotes(patient.generalNote) : '<div style="font-size:10px; color:#aaa; margin-top:4px;">No notes yet</div>';
+        const safeNoteAttr = String(patient.generalNote || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         let notesBoxHtml = `
-    <div class="section-notes" style="padding: 8px; border-radius: 10px; background: #fffdf5; box-sizing: border-box; display: flex; flex-direction: column; height: 100%;">
-        <span class="info-label" style="color:#F39C12; margin-bottom: 0;">📝 Notes</span>
-        <div style="flex: 1; overflow-y: auto; max-height: 50px;">${notesContent}</div>
+    <div class="section-notes" id="card-notes-box-${patient.id}" style="padding: 8px; border-radius: 10px; background: #fffdf5; box-sizing: border-box; display: flex; flex-direction: column; height: 100%;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 2px;">
+            <span class="info-label" style="color:#F39C12; margin-bottom: 0;">📝 Notes</span>
+            <button type="button" onclick="event.stopPropagation(); toggleInlineCardNote('${patient.id}')"
+                    title="${patient.generalNote ? 'تعديل الملاحظة' : 'إضافة ملاحظة'}"
+                    style="background: rgba(243, 156, 18, 0.14); color: #b45309; border: 1px solid rgba(243, 156, 18, 0.35); border-radius: 6px; padding: 1px 7px; font-size: 10px; font-weight: 800; cursor: pointer;">
+                ${patient.generalNote ? '✏️ تعديل' : '+ إضافة'}
+            </button>
+        </div>
+        <div id="card-notes-view-${patient.id}" style="flex: 1; overflow-y: auto; max-height: 50px;">${notesContent}</div>
+        <div id="card-notes-edit-${patient.id}" style="display: none; flex-direction: column; gap: 4px; margin-top: 2px;" onclick="event.stopPropagation();">
+            <textarea id="card-notes-input-${patient.id}" rows="2" placeholder="اكتب الملاحظة هنا..."
+                      onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); saveInlineCardNote('${patient.id}'); } else if(event.key==='Escape'){ toggleInlineCardNote('${patient.id}', false); }"
+                      style="width: 100%; box-sizing: border-box; padding: 4px 6px; border: 1.5px solid #f59e0b; border-radius: 6px; font-size: 11px; font-weight: 700; background: #fff; resize: vertical; outline: none;">${safeNoteAttr}</textarea>
+            <div style="display: flex; gap: 4px; justify-content: flex-end;">
+                <button type="button" onclick="saveInlineCardNote('${patient.id}')" style="background: #10b981; color: #fff; border: none; border-radius: 5px; padding: 2px 8px; font-size: 10px; font-weight: 800; cursor: pointer;">✓ حفظ</button>
+                <button type="button" onclick="toggleInlineCardNote('${patient.id}', false)" style="background: #e2e8f0; color: #475569; border: none; border-radius: 5px; padding: 2px 8px; font-size: 10px; font-weight: 800; cursor: pointer;">✕</button>
+            </div>
+        </div>
     </div>
     `;
 
@@ -8043,20 +8087,51 @@
                 </a>
                 ` : ''}
                 
-                ${patient.phoneNumber ? `
-                <div style="display: flex; align-items: center; background: linear-gradient(135deg, #f1f8e9, #dcedc8); padding: 4px 10px; border-radius: 20px; border: 1px solid #c5e1a5; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-                    <div class="patient-phone" style="color: #33691E; font-weight: 800; font-size: 11px; display: flex; align-items: center; gap: 4px; margin: 0;">
-                        📱 ${hl_phone}
-                        <a href="tel:${patient.phoneNumber}" style="color:#558B2F; text-decoration:none; margin-left: 2px; background: rgba(255,255,255,0.8); border-radius: 50%; width: 18px; height: 18px; display: flex; justify-content: center; align-items: center;">📞</a>
+                <div id="card-phone-wrap-${patient.id}" onclick="event.stopPropagation();" style="display: flex; align-items: center;">
+                    ${patient.phoneNumber ? `
+                    <div id="card-phone-view-${patient.id}" style="display: flex; align-items: center; background: linear-gradient(135deg, #f1f8e9, #dcedc8); padding: 4px 10px; border-radius: 20px; border: 1px solid #c5e1a5; box-shadow: 0 2px 4px rgba(0,0,0,0.05); gap: 5px;">
+                        <div class="patient-phone" style="color: #33691E; font-weight: 800; font-size: 11px; display: flex; align-items: center; gap: 4px; margin: 0;">
+                            📱 ${hl_phone}
+                            <a href="tel:${patient.phoneNumber}" style="color:#558B2F; text-decoration:none; margin-left: 2px; background: rgba(255,255,255,0.8); border-radius: 50%; width: 18px; height: 18px; display: flex; justify-content: center; align-items: center;">📞</a>
+                        </div>
+                        <button type="button" onclick="toggleInlineCardField('${patient.id}', 'phone', true)" title="تعديل رقم الجوال"
+                                style="background: rgba(255,255,255,0.85); border: 1px solid #aed581; border-radius: 50%; width: 18px; height: 18px; font-size: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0;">✏️</button>
+                    </div>` : `
+                    <button type="button" id="card-phone-view-${patient.id}" onclick="toggleInlineCardField('${patient.id}', 'phone', true)"
+                            style="display: inline-flex; align-items: center; gap: 4px; background: #f1f8e9; color: #33691E; border: 1px dashed #8bc34a; border-radius: 20px; padding: 4px 10px; font-size: 11px; font-weight: 800; cursor: pointer;">
+                        + 📱 جوال
+                    </button>`}
+                    <div id="card-phone-edit-${patient.id}" style="display: none; align-items: center; gap: 4px; background: #f1f8e9; padding: 2px 6px; border-radius: 20px; border: 1.5px solid #689f38;">
+                        <input type="text" id="card-phone-input-${patient.id}" value="${String(patient.phoneNumber || '').replace(/"/g, '&quot;')}" placeholder="05xxxxxxxx" dir="ltr"
+                               oninput="autoFormatPhoneInput(this)"
+                               onkeydown="if(event.key==='Enter'){ event.preventDefault(); saveInlineCardPhone('${patient.id}'); } else if(event.key==='Escape'){ toggleInlineCardField('${patient.id}', 'phone', false); }"
+                               style="width: 105px; border: none; background: transparent; font-size: 11.5px; font-weight: 800; color: #1b5e20; outline: none; padding: 2px 4px;">
+                        <button type="button" onclick="saveInlineCardPhone('${patient.id}')" style="background: #2e7d32; color: #fff; border: none; border-radius: 50%; width: 18px; height: 18px; font-size: 10px; font-weight: 900; cursor: pointer; display: flex; align-items: center; justify-content: center;">✓</button>
+                        <button type="button" onclick="toggleInlineCardField('${patient.id}', 'phone', false)" style="background: #cbd5e1; color: #334155; border: none; border-radius: 50%; width: 18px; height: 18px; font-size: 10px; font-weight: 900; cursor: pointer; display: flex; align-items: center; justify-content: center;">✕</button>
                     </div>
-                </div>` : ''}
-                
-                ${patient.patientName ? `
-                <div style="display: flex; align-items: center; background: linear-gradient(135deg, #fff3e0, #ffe0b2); padding: 4px 10px; border-radius: 20px; border: 1px solid #ffcc80; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
-                    <div style="color: #e65100; font-weight: 800; font-size: 11px; display: flex; align-items: center; gap: 4px;">
-                        👤 ${highlightMatch(patient.patientName, searchTerm)}
+                </div>
+
+                <div id="card-name-wrap-${patient.id}" onclick="event.stopPropagation();" style="display: flex; align-items: center;">
+                    ${patient.patientName ? `
+                    <div id="card-name-view-${patient.id}" style="display: flex; align-items: center; background: linear-gradient(135deg, #fff3e0, #ffe0b2); padding: 4px 10px; border-radius: 20px; border: 1px solid #ffcc80; box-shadow: 0 2px 4px rgba(0,0,0,0.05); gap: 5px;">
+                        <div style="color: #e65100; font-weight: 800; font-size: 11px; display: flex; align-items: center; gap: 4px;">
+                            👤 ${highlightMatch(patient.patientName, searchTerm)}
+                        </div>
+                        <button type="button" onclick="toggleInlineCardField('${patient.id}', 'name', true)" title="تعديل الاسم"
+                                style="background: rgba(255,255,255,0.85); border: 1px solid #ffb74d; border-radius: 50%; width: 18px; height: 18px; font-size: 10px; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0;">✏️</button>
+                    </div>` : `
+                    <button type="button" id="card-name-view-${patient.id}" onclick="toggleInlineCardField('${patient.id}', 'name', true)"
+                            style="display: inline-flex; align-items: center; gap: 4px; background: #fff3e0; color: #e65100; border: 1px dashed #ffb74d; border-radius: 20px; padding: 4px 10px; font-size: 11px; font-weight: 800; cursor: pointer;">
+                        + 👤 اسم
+                    </button>`}
+                    <div id="card-name-edit-${patient.id}" style="display: none; align-items: center; gap: 4px; background: #fff3e0; padding: 2px 6px; border-radius: 20px; border: 1.5px solid #fb8c00;">
+                        <input type="text" id="card-name-input-${patient.id}" value="${String(patient.patientName || '').replace(/"/g, '&quot;')}" placeholder="اسم العميل..."
+                               onkeydown="if(event.key==='Enter'){ event.preventDefault(); saveInlineCardName('${patient.id}'); } else if(event.key==='Escape'){ toggleInlineCardField('${patient.id}', 'name', false); }"
+                               style="width: 120px; border: none; background: transparent; font-size: 11.5px; font-weight: 800; color: #bf360c; outline: none; padding: 2px 4px;">
+                        <button type="button" onclick="saveInlineCardName('${patient.id}')" style="background: #ef6c00; color: #fff; border: none; border-radius: 50%; width: 18px; height: 18px; font-size: 10px; font-weight: 900; cursor: pointer; display: flex; align-items: center; justify-content: center;">✓</button>
+                        <button type="button" onclick="toggleInlineCardField('${patient.id}', 'name', false)" style="background: #cbd5e1; color: #334155; border: none; border-radius: 50%; width: 18px; height: 18px; font-size: 10px; font-weight: 900; cursor: pointer; display: flex; align-items: center; justify-content: center;">✕</button>
                     </div>
-                </div>` : ''}
+                </div>
 
                 ${isBlocked ? `
                 <div style="display: flex; align-items: center; background: #ffebee; padding: 4px 10px; border-radius: 20px; border: 1px solid #ffcdd2;">
@@ -8098,8 +8173,9 @@
                            value="${p.number}" 
                            data-original-rx="${p.number}"
                            onchange="handleRxEdit(this, '${patient.id}', '${p.number}')"
-                           onclick="event.stopPropagation();"
-                           style="font-family:monospace; font-weight:700; font-size:12px; color:#2d3436; border: 1px dashed transparent; background: transparent; outline: none; width: 75px; padding: 0 2px; transition: 0.2s;"
+                           onclick="event.stopPropagation(); copyRxInputAndFocus(this);"
+                           title="اضغط للنسخ والتعديل مباشرة"
+                           style="font-family:monospace; font-weight:700; font-size:12px; color:#2d3436; border: 1px dashed transparent; background: transparent; outline: none; width: 75px; padding: 0 2px; transition: 0.2s; cursor: pointer;"
                            onfocus="this.style.borderBottomColor='#0984e3'; this.style.background='rgba(255,255,255,0.9)'"
                            onblur="this.style.borderBottomColor='transparent'; this.style.background='transparent'">
                     <button class="btn-copy-only" onclick="event.stopPropagation(); copyRxOnly('${patient.nationalId}', '${p.number}')" title="Copy" style="width:24px; height:24px; display: flex; align-items: center; justify-content: center; background: #e3f2fd; border: none; border-radius: 4px; color: #1976d2; cursor: pointer;">
@@ -9745,11 +9821,10 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         }
     });
 
-    function addQuickNote(text) {
+    function addQuickNoteToForm(text) {
         const noteArea = document.getElementById('generalNote');
-        // إذا كان هناك نص بالفعل، أضف فاصلة، وإلا أضف النص مباشرة
+        if (!noteArea) return;
         if (noteArea.value.trim().length > 0) {
-            // نتأكد أننا لا نكرر نفس الملاحظة
             if (!noteArea.value.includes(text)) {
                 noteArea.value += ', ' + text;
             }
@@ -9757,6 +9832,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             noteArea.value = text;
         }
     }
+    window.addQuickNoteToForm = addQuickNoteToForm;
     function showToast(message) {
         const toast = document.getElementById('toastNotification');
         const textEl = document.getElementById('toastText');
@@ -9810,6 +9886,23 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     // ============================================
     // ⚡ UPDATED BUTTON FUNCTIONS
     // ============================================
+
+    function copyRxInputAndFocus(el) {
+        if (!el) return;
+        const val = String(el.value || '').trim();
+        if (!val) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(val).catch(() => {
+                fastCopyText(val);
+                setTimeout(() => el.focus(), 0);
+            });
+        } else {
+            fastCopyText(val);
+            setTimeout(() => el.focus(), 0);
+        }
+        showToast(`تم النسخ: ${val}`);
+    }
+    window.copyRxInputAndFocus = copyRxInputAndFocus;
 
     function copyRxOnly(nationalId, prescriptionNumber) {
         const textToCopy = `${nationalId} ${prescriptionNumber}`;
@@ -10123,6 +10216,131 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         if (m) return '0' + m[1];
         return digits;
     }
+
+    function autoFormatPhoneInput(inputEl) {
+        if (!inputEl) return;
+        const raw = String(inputEl.value || '');
+        const normalized = normalizeSaudiPhone(raw);
+        if (/^05\d{8}$/.test(normalized) && raw !== normalized) {
+            inputEl.value = normalized;
+        }
+    }
+    window.autoFormatPhoneInput = autoFormatPhoneInput;
+
+    function toggleInlineCardField(patientId, field, show) {
+        const viewEl = document.getElementById(`card-${field}-view-${patientId}`);
+        const editEl = document.getElementById(`card-${field}-edit-${patientId}`);
+        const inputEl = document.getElementById(`card-${field}-input-${patientId}`);
+        if (!viewEl || !editEl) return;
+        viewEl.style.display = show ? 'none' : 'flex';
+        editEl.style.display = show ? 'flex' : 'none';
+        if (show && inputEl) {
+            setTimeout(() => { inputEl.focus(); inputEl.select(); }, 20);
+        }
+    }
+    window.toggleInlineCardField = toggleInlineCardField;
+
+    async function saveInlineCardPhone(patientId) {
+        const inputEl = document.getElementById(`card-phone-input-${patientId}`);
+        if (!inputEl) return;
+        const normalized = normalizeSaudiPhone(inputEl.value.trim());
+        inputEl.value = normalized;
+
+        const pId = String(patientId);
+        const patient = patients.find(p => String(p.id) === pId);
+        if (!patient) return;
+
+        try {
+            const { error } = await supabaseClient
+                .from('patients')
+                .update({ phone_number: normalized })
+                .eq('id', patientId);
+            if (error) throw error;
+
+            patient.phoneNumber = normalized;
+            const queueItem = dispensingQueue.find(q => String(q.id) === pId);
+            if (queueItem) queueItem.phoneNumber = normalized;
+
+            displayPatients();
+            showToast(normalized ? `✅ تم حفظ الجوال: ${normalized}` : '✅ تم مسح رقم الجوال');
+        } catch (err) {
+            console.error('Inline phone save error:', err);
+            showToast('❌ فشل حفظ رقم الجوال');
+        }
+    }
+    window.saveInlineCardPhone = saveInlineCardPhone;
+
+    async function saveInlineCardName(patientId) {
+        const inputEl = document.getElementById(`card-name-input-${patientId}`);
+        if (!inputEl) return;
+        const newName = inputEl.value.trim();
+
+        const pId = String(patientId);
+        const patient = patients.find(p => String(p.id) === pId);
+        if (!patient) return;
+
+        try {
+            const { error } = await supabaseClient
+                .from('patients')
+                .update({ patient_name: newName })
+                .eq('id', patientId);
+            if (error) throw error;
+
+            patient.patientName = newName;
+            const queueItem = dispensingQueue.find(q => String(q.id) === pId);
+            if (queueItem) queueItem.patientName = newName;
+
+            displayPatients();
+            showToast(newName ? `✅ تم حفظ الاسم: ${newName}` : '✅ تم مسح الاسم');
+        } catch (err) {
+            console.error('Inline name save error:', err);
+            showToast('❌ فشل حفظ الاسم');
+        }
+    }
+    window.saveInlineCardName = saveInlineCardName;
+
+    function toggleInlineCardNote(patientId, forceState) {
+        const viewEl = document.getElementById(`card-notes-view-${patientId}`);
+        const editEl = document.getElementById(`card-notes-edit-${patientId}`);
+        const inputEl = document.getElementById(`card-notes-input-${patientId}`);
+        if (!viewEl || !editEl) return;
+        const shouldShow = (typeof forceState === 'boolean') ? forceState : (editEl.style.display === 'none' || !editEl.style.display);
+        viewEl.style.display = shouldShow ? 'none' : 'block';
+        editEl.style.display = shouldShow ? 'flex' : 'none';
+        if (shouldShow && inputEl) {
+            setTimeout(() => {
+                inputEl.focus();
+                inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
+            }, 20);
+        }
+    }
+    window.toggleInlineCardNote = toggleInlineCardNote;
+
+    async function saveInlineCardNote(patientId) {
+        const inputEl = document.getElementById(`card-notes-input-${patientId}`);
+        if (!inputEl) return;
+        const newNote = inputEl.value.trim();
+
+        const pId = String(patientId);
+        const patient = patients.find(p => String(p.id) === pId);
+        if (!patient) return;
+
+        try {
+            const { error } = await supabaseClient
+                .from('patients')
+                .update({ general_note: newNote })
+                .eq('id', patientId);
+            if (error) throw error;
+
+            patient.generalNote = newNote;
+            displayPatients();
+            showToast('✅ تم حفظ الملاحظة');
+        } catch (err) {
+            console.error('Inline note save error:', err);
+            showToast('❌ فشل حفظ الملاحظة');
+        }
+    }
+    window.saveInlineCardNote = saveInlineCardNote;
 
     async function savePhoneFromSearch(patientId) {
         const inputEl = document.getElementById(`search-phone-${patientId}`);
