@@ -1,0 +1,9 @@
+{
+  "redirects": [
+    {
+      "source": "/(.*)",
+      "destination": "https://mononr.monopharma.online/$1",
+      "permanent": true
+    }
+  ]
+}
