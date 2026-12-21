@@ -5493,6 +5493,13 @@
     function closeModal() {
         document.getElementById('modalOverlay').classList.remove('active');
         if (typeof updateAppUrl === 'function') updateAppUrl({ modal: null });
+        if (window._activeAlarmPatient && typeof window.showAlarmFollowupToast === 'function') {
+            const p = window._activeAlarmPatient;
+            const status = window._lastAlarmActionStatus || 'closed';
+            window._activeAlarmPatient = null;
+            window._lastAlarmActionStatus = null;
+            window.showAlarmFollowupToast(p, status);
+        }
     }
     function confirmAction(message, callback, cancelCallback) {
         // هنحط الزراير جوه الـ content عشان نتفادى مشكلة الـ display: none اللي في الـ actions
@@ -6217,6 +6224,9 @@
             document.getElementById('mainApp').style.display = 'block';
 
             initializeApp();
+            if (typeof initRemoteAlarmBroadcastChannel === 'function') {
+                initRemoteAlarmBroadcastChannel(true);
+            }
 
             // فتح تاب المرضى على Due Today مباشرة عند تسجيل الدخول
             try {
@@ -6666,6 +6676,9 @@
                 console.log('📱 Loading UI components...');
 
                 initializeApp();
+            if (typeof initRemoteAlarmBroadcastChannel === 'function') {
+                initRemoteAlarmBroadcastChannel(true);
+            }
                 displayPatients();
 
                 if (typeof renderDispensingQueue === 'function') {
@@ -6684,6 +6697,9 @@
         // تحميل بيانات الصيدلية المسجلة حالياً دائماً لضمان العزل التام
         loadBlockedIds();
         loadDispensedQueueHistory();
+        if (typeof initRemoteAlarmBroadcastChannel === 'function') {
+            initRemoteAlarmBroadcastChannel();
+        }
 
         if (appInitialized) return;
         appInitialized = true;
@@ -16641,14 +16657,327 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
     // 2. قناة البث المباشر السحابية بين كافة الأجهزة والمتصفحات (Supabase Realtime Broadcast)
     let remoteAlarmChannel = null;
+    let _remoteAlarmChannelName = null;
+    let _remoteAlarmChannelJoined = false;
+    let _pendingRemoteAlarmPayloads = [];
+    const _processedAlarmActionIds = new Set();
 
-    function initRemoteAlarmBroadcastChannel() {
-        if (!supabaseClient || !currentUser) return;
-        const channelName = `alarm_sync_${currentUser.pharmacy_code || 'mono'}`;
-        
+    function getPatientAlarmRxList(patient) {
+        if (!patient || !Array.isArray(patient.prescriptions)) return [];
+        return patient.prescriptions
+            .map(rx => String((rx && (rx.number || rx.prescription_number || rx.prescriptionnumber)) || '').trim())
+            .filter(Boolean);
+    }
+
+    function getPatientAlarmRxPrimary(patient) {
+        const list = getPatientAlarmRxList(patient);
+        return list.length ? list[0] : '';
+    }
+
+    function escapeAlarmHtml(str) {
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function copyAlarmField(mode, nationalId, rxNumber) {
+        const nid = String(nationalId || '').trim();
+        const rx = String(rxNumber || '').trim();
+        if (mode === 'both') {
+            const combined = [nid, rx].filter(Boolean).join(' ');
+            if (!combined) return;
+            fastCopyText(combined);
+            showToast(rx ? `📋 تم نسخ الهوية + الوصفة: ${combined}` : `📋 تم نسخ الهوية: ${nid}`);
+        } else if (mode === 'id') {
+            if (!nid) return;
+            fastCopyText(nid);
+            showToast(`📋 تم نسخ الهوية: ${nid}`);
+        } else if (mode === 'rx') {
+            if (!rx) return;
+            fastCopyText(rx);
+            showToast(`📋 تم نسخ الوصفة: ${rx}`);
+        }
+    }
+    window.copyAlarmField = copyAlarmField;
+
+    // ============ توست المتابعة المستمر لمدة 30 دقيقة (بعد إيقاف/كتم/إغلاق المنبه) ============
+    const ALARM_FOLLOWUP_KEY = 'mono_alarm_followup_toasts_v1';
+    const ALARM_FOLLOWUP_DURATION_MS = 30 * 60 * 1000;
+    let _alarmFollowupTimer = null;
+
+    function loadAlarmFollowupToasts() {
+        try {
+            const raw = localStorage.getItem(ALARM_FOLLOWUP_KEY);
+            const arr = raw ? JSON.parse(raw) : [];
+            const now = Date.now();
+            return Array.isArray(arr) ? arr.filter(t => t && t.expiresAt > now) : [];
+        } catch (e) { return []; }
+    }
+
+    function saveAlarmFollowupToasts(list) {
+        try {
+            localStorage.setItem(ALARM_FOLLOWUP_KEY, JSON.stringify(list));
+        } catch (e) {}
+    }
+
+    function ensureAlarmFollowupContainer() {
+        let stack = document.getElementById('alarmFollowupToastStack');
+        if (!stack) {
+            stack = document.createElement('div');
+            stack.id = 'alarmFollowupToastStack';
+            stack.setAttribute('dir', 'rtl');
+            stack.style.cssText = 'position:fixed;bottom:92px;left:20px;z-index:99989;display:flex;flex-direction:column-reverse;gap:10px;max-width:340px;width:calc(100vw - 40px);pointer-events:none;font-family:Cairo,system-ui,sans-serif;';
+            document.body.appendChild(stack);
+        }
+        if (!document.getElementById('alarmUiEnhancedStyles')) {
+            const st = document.createElement('style');
+            st.id = 'alarmUiEnhancedStyles';
+            st.textContent = `
+                @keyframes monoAlarmBellSwing {
+                    0%,100% { transform: rotate(-10deg) scale(1); }
+                    50% { transform: rotate(10deg) scale(1.06); }
+                }
+                @keyframes monoToastSlideUp {
+                    from { opacity: 0; transform: translateY(14px) scale(0.97); }
+                    to { opacity: 1; transform: translateY(0) scale(1); }
+                }
+                .mono-alarm-followup-card {
+                    pointer-events: auto;
+                    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+                    color: #f8fafc;
+                    border: 1.5px solid rgba(56, 189, 248, 0.55);
+                    border-radius: 18px;
+                    padding: 12px 14px;
+                    box-shadow: 0 14px 36px rgba(2, 132, 199, 0.28), 0 4px 12px rgba(15, 23, 42, 0.35);
+                    animation: monoToastSlideUp 0.28s ease;
+                }
+                .mono-alarm-followup-card.status-muted { border-color: rgba(245, 158, 11, 0.65); }
+                .mono-alarm-followup-card.status-cleared { border-color: rgba(16, 185, 129, 0.65); }
+                .mono-alarm-followup-card.status-snoozed { border-color: rgba(129, 140, 248, 0.65); }
+                .mono-alarm-popup-wrap {
+                    direction: rtl;
+                    text-align: center;
+                    padding: 6px 4px 2px;
+                    font-family: Cairo, system-ui, sans-serif;
+                }
+                .mono-alarm-hero {
+                    background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%);
+                    border: 1.5px solid #fecdd3;
+                    border-radius: 18px;
+                    padding: 14px 12px;
+                    margin-bottom: 12px;
+                }
+                .mono-alarm-bell {
+                    width: 60px; height: 60px; border-radius: 50%;
+                    margin: 0 auto 8px;
+                    background: linear-gradient(135deg, #ef4444, #dc2626);
+                    color: #fff;
+                    display: grid; place-items: center;
+                    font-size: 30px;
+                    box-shadow: 0 10px 24px rgba(220, 38, 38, 0.35);
+                    animation: monoAlarmBellSwing 0.55s ease-in-out infinite;
+                }
+                .mono-alarm-info-grid {
+                    display: grid;
+                    grid-template-columns: 1fr;
+                    gap: 8px;
+                    margin-bottom: 12px;
+                    text-align: right;
+                }
+                .mono-alarm-info-row {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 8px;
+                    background: #f8fafc;
+                    border: 1.5px solid #e2e8f0;
+                    border-radius: 14px;
+                    padding: 9px 12px;
+                }
+                .mono-alarm-copy-mini {
+                    background: #0ea5e9;
+                    color: #fff;
+                    border: none;
+                    border-radius: 10px;
+                    padding: 6px 10px;
+                    font-size: 12px;
+                    font-weight: 800;
+                    cursor: pointer;
+                    white-space: nowrap;
+                    transition: transform 0.15s ease, opacity 0.15s ease;
+                }
+                .mono-alarm-copy-mini:hover { transform: translateY(-1px); opacity: 0.92; }
+                .mono-alarm-copy-both {
+                    width: 100%;
+                    background: linear-gradient(135deg, #6366f1, #4f46e5);
+                    color: #fff;
+                    border: none;
+                    border-radius: 14px;
+                    padding: 11px 14px;
+                    font-size: 14px;
+                    font-weight: 900;
+                    cursor: pointer;
+                    margin-bottom: 10px;
+                    box-shadow: 0 8px 20px rgba(79, 70, 229, 0.28);
+                }
+                .mono-alarm-copy-both:hover { filter: brightness(1.06); }
+                .mono-alarm-val {
+                    font-family: 'Courier New', monospace;
+                    font-size: 15px;
+                    font-weight: 900;
+                    color: #0f172a;
+                    direction: ltr;
+                    unicode-bidi: isolate;
+                }
+                @media (max-width: 520px) {
+                    #alarmFollowupToastStack { left: 10px; right: 10px; width: auto; max-width: none; bottom: 86px; }
+                }
+            `;
+            document.head.appendChild(st);
+        }
+        return stack;
+    }
+
+    function showAlarmFollowupToast(patient, status = 'muted') {
+        if (!patient) return;
+        const pid = String(patient.id || '');
+        const nid = String(patient.nationalId || '').trim();
+        const rxList = getPatientAlarmRxList(patient);
+        const rxPrimary = rxList.join(' / ');
+        const rxCopy = rxList[0] || '';
+        const name = String(patient.patientName || '').trim();
+        const now = Date.now();
+        const entry = {
+            id: pid || (nid + '_' + now),
+            nationalId: nid,
+            rxDisplay: rxPrimary,
+            rxCopy: rxCopy,
+            patientName: name,
+            status: status,
+            createdAt: now,
+            expiresAt: now + ALARM_FOLLOWUP_DURATION_MS
+        };
+        let list = loadAlarmFollowupToasts().filter(t => t.id !== entry.id);
+        list.push(entry);
+        if (list.length > 5) list = list.slice(-5);
+        saveAlarmFollowupToasts(list);
+        renderAlarmFollowupToasts();
+        startAlarmFollowupTicker();
+    }
+    window.showAlarmFollowupToast = showAlarmFollowupToast;
+
+    function dismissAlarmFollowupToast(toastId) {
+        const list = loadAlarmFollowupToasts().filter(t => String(t.id) !== String(toastId));
+        saveAlarmFollowupToasts(list);
+        renderAlarmFollowupToasts();
+    }
+    window.dismissAlarmFollowupToast = dismissAlarmFollowupToast;
+
+    function renderAlarmFollowupToasts() {
+        const list = loadAlarmFollowupToasts();
+        saveAlarmFollowupToasts(list);
+        const stack = document.getElementById('alarmFollowupToastStack');
+        if (!list.length) {
+            if (stack) stack.innerHTML = '';
+            return;
+        }
+        const host = ensureAlarmFollowupContainer();
+        const now = Date.now();
+        const statusMeta = {
+            muted: { label: '🔇 تم الكتم (متابعة)', cls: 'status-muted', color: '#fbbf24' },
+            cleared: { label: '✅ تم الإيقاف (متابعة)', cls: 'status-cleared', color: '#34d399' },
+            snoozed: { label: '💤 تم التأجيل (متابعة)', cls: 'status-snoozed', color: '#a5b4fc' },
+            closed: { label: '🔔 متابعة المنبه', cls: '', color: '#38bdf8' }
+        };
+        host.innerHTML = list.map(t => {
+            const remSec = Math.max(0, Math.ceil((t.expiresAt - now) / 1000));
+            const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
+            const ss = String(remSec % 60).padStart(2, '0');
+            const R = 19, C = 2 * Math.PI * R;
+            const pct = Math.max(0, Math.min(1, remSec / 1800));
+            const offset = (C * (1 - pct)).toFixed(2);
+            const meta = statusMeta[t.status] || statusMeta.closed;
+            const nidEsc = escapeAlarmHtml(t.nationalId || '-');
+            const rxEsc = escapeAlarmHtml(t.rxDisplay || 'بدون وصفة');
+            const safeNidJs = (t.nationalId || '').replace(/'/g, "\\'");
+            const safeRxJs = (t.rxCopy || '').replace(/'/g, "\\'");
+            const safeIdJs = String(t.id || '').replace(/'/g, "\\'");
+            return `
+                <div class="mono-alarm-followup-card ${meta.cls}">
+                    <div style="display:flex;align-items:center;gap:10px;">
+                        <div style="position:relative;width:46px;height:46px;display:grid;place-items:center;flex-shrink:0;">
+                            <svg width="46" height="46" style="transform:rotate(-90deg);">
+                                <circle cx="23" cy="23" r="${R}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="4"></circle>
+                                <circle cx="23" cy="23" r="${R}" fill="none" stroke="${remSec <= 120 ? '#f43f5e' : meta.color}" stroke-width="4" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${offset}" stroke-linecap="round"></circle>
+                            </svg>
+                            <span style="position:absolute;font-size:10px;font-weight:900;font-family:monospace;">${mm}:${ss}</span>
+                        </div>
+                        <div style="flex:1;min-width:0;line-height:1.35;">
+                            <div style="font-size:10.5px;font-weight:800;color:${meta.color};">${meta.label}</div>
+                            <div style="font-size:12px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:right;">🆔 ${nidEsc}</div>
+                            <div style="font-size:11.5px;font-weight:800;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:right;">💊 ${rxEsc}</div>
+                        </div>
+                        <button type="button" onclick="dismissAlarmFollowupToast('${safeIdJs}')" title="حذف التوست" style="background:rgba(255,255,255,0.1);border:none;color:#e2e8f0;width:26px;height:26px;border-radius:8px;cursor:pointer;font-size:15px;font-weight:900;display:grid;place-items:center;flex-shrink:0;">×</button>
+                    </div>
+                    <div style="display:flex;gap:6px;margin-top:8px;">
+                        <button type="button" onclick="copyAlarmField('both','${safeNidJs}','${safeRxJs}')" style="flex:1;background:linear-gradient(135deg,#0ea5e9,#0284c7);color:#fff;border:none;border-radius:10px;padding:6px 10px;font-size:11.5px;font-weight:800;cursor:pointer;">📋 نسخ الهوية + الوصفة</button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    function startAlarmFollowupTicker() {
+        if (_alarmFollowupTimer) return;
+        _alarmFollowupTimer = setInterval(() => {
+            const list = loadAlarmFollowupToasts();
+            if (!list.length) {
+                renderAlarmFollowupToasts();
+                clearInterval(_alarmFollowupTimer);
+                _alarmFollowupTimer = null;
+                return;
+            }
+            renderAlarmFollowupToasts();
+        }, 1000);
+    }
+
+    function flushPendingRemoteAlarmPayloads() {
+        if (!remoteAlarmChannel || !_remoteAlarmChannelJoined) return;
+        while (_pendingRemoteAlarmPayloads.length > 0) {
+            const payload = _pendingRemoteAlarmPayloads.shift();
+            try {
+                remoteAlarmChannel.send({
+                    type: 'broadcast',
+                    event: 'ALARM_ACTION',
+                    payload
+                });
+            } catch (e) {}
+        }
+    }
+
+    function initRemoteAlarmBroadcastChannel(forceReconnect = false) {
+        const user = window.currentUser || currentUser;
+        if (!supabaseClient || !user) return;
+        const channelKey = String(user.pharmacy_code || user.id || 'mono').trim().toLowerCase();
+        const channelName = `alarm_sync_${channelKey}`;
+
+        if (!forceReconnect && remoteAlarmChannel && _remoteAlarmChannelName === channelName && _remoteAlarmChannelJoined) {
+            return;
+        }
+
+        if (remoteAlarmChannel && (_remoteAlarmChannelName !== channelName || forceReconnect)) {
+            try { supabaseClient.removeChannel(remoteAlarmChannel); } catch (e) {}
+            remoteAlarmChannel = null;
+            _remoteAlarmChannelJoined = false;
+        }
+
+        _remoteAlarmChannelName = channelName;
         try {
             remoteAlarmChannel = supabaseClient.channel(channelName, {
-                config: { broadcast: { self: false } }
+                config: { broadcast: { self: false, ack: true } }
             });
 
             remoteAlarmChannel
@@ -16659,69 +16988,117 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     }
                 })
                 .subscribe((status) => {
-                    console.log(`📡 Alarm broadcast channel status:`, status);
+                    console.log(`📡 Alarm broadcast channel (${channelName}) status:`, status);
+                    if (status === 'SUBSCRIBED') {
+                        _remoteAlarmChannelJoined = true;
+                        flushPendingRemoteAlarmPayloads();
+                    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+                        _remoteAlarmChannelJoined = false;
+                    }
                 });
         } catch (e) {
             console.warn('Alarm broadcast channel init error:', e);
         }
     }
+    window.initRemoteAlarmBroadcastChannel = initRemoteAlarmBroadcastChannel;
 
     // دالة المعالجة الموحدة عند استقبال إشارة إيقاف/تأجيل/مسح من أي جهاز أو تاب آخر
     function handleRemoteAlarmAction(actionData) {
-        const { patientId, action, newTime } = actionData;
+        if (!actionData) return;
+        const { patientId, action, newTime, actionId, remKey } = actionData;
 
-        // إذا كان هذا المنبه يرن حالياً على هذا المتصفح/الجهاز -> أوقف الصوت والمودال فوراً
+        if (actionId) {
+            if (_processedAlarmActionIds.has(actionId)) return;
+            _processedAlarmActionIds.add(actionId);
+            if (_processedAlarmActionIds.size > 100) {
+                const first = _processedAlarmActionIds.values().next().value;
+                _processedAlarmActionIds.delete(first);
+            }
+        }
+
+        if (remKey) {
+            window._rungAlarmKeys = window._rungAlarmKeys || {};
+            window._rungAlarmKeys[remKey] = true;
+        }
+
+        const p = patientId ? patients.find(pat => String(pat.id) === String(patientId)) : null;
+        if (p && p.sensor_reminder && (action === 'silence' || action === 'clear' || action === 'delete')) {
+            const norm = String(p.sensor_reminder).trim().replace(' ', 'T').slice(0, 16);
+            window._rungAlarmKeys = window._rungAlarmKeys || {};
+            window._rungAlarmKeys[`${p.id}_${norm}`] = true;
+        }
+
+        // إذا كان هذا المنبه يرن حالياً على هذا المتصفح/الجهاز -> أوقف الصوت والمودال فوراً + اعرض توست المتابعة 30 دقيقة
         if (window.currentlyRingingId && (String(window.currentlyRingingId) === String(patientId) || !patientId)) {
             console.log(`🔕 Stopping ringing alarm remotely for patient ${patientId} (Action: ${action})`);
+            const statusMap = { clear: 'cleared', delete: 'cleared', silence: 'muted', snooze: 'snoozed' };
+            const followStatus = statusMap[action] || 'muted';
+            window._lastAlarmActionStatus = followStatus;
             stopAlarmSound();
-            closeModal();
+            if (window._activeAlarmPatient) {
+                const activePat = window._activeAlarmPatient;
+                window._activeAlarmPatient = null;
+                window._lastAlarmActionStatus = null;
+                showAlarmFollowupToast(activePat, followStatus);
+            } else if (p) {
+                showAlarmFollowupToast(p, followStatus);
+            }
+            const overlay = document.getElementById('modalOverlay');
+            if (overlay && overlay.classList.contains('active')) {
+                overlay.classList.remove('active');
+            }
         }
 
         // تحديث المصفوفة المحلية فوراً لتعكس المسح أو التأجيل
-        if (patientId) {
-            const p = patients.find(pat => String(pat.id) === String(patientId));
-            if (p) {
-                if (action === 'clear' || action === 'delete' || action === 'silence') {
-                    if (action === 'clear' || action === 'delete') {
-                        p.sensor_reminder = null;
-                        p.retry_count = 0;
-                    }
-                } else if (action === 'snooze' && newTime) {
-                    p.sensor_reminder = newTime;
-                    p.retry_count = 0;
-                }
+        if (p) {
+            if (action === 'clear' || action === 'delete') {
+                p.sensor_reminder = null;
+                p.retry_count = 0;
+            } else if (action === 'snooze' && newTime) {
+                p.sensor_reminder = newTime;
+                p.retry_count = 0;
             }
             displayPatients();
         }
     }
 
-    // دالة إرسال إشارة الإيقاف/التأجيل لكافة الأجهزة والتابات
+    // دالة إرسال إشارة الإيقاف/التأجيل/الصامت لكافة الأجهزة والتابات فوراً
     function broadcastAlarmAction(patientId, action, newTime = null) {
+        const p = patientId ? patients.find(pat => String(pat.id) === String(patientId)) : null;
+        const norm = (p && p.sensor_reminder) ? String(p.sensor_reminder).trim().replace(' ', 'T').slice(0, 16) : '';
+        const remKey = (patientId && norm) ? `${patientId}_${norm}` : null;
         const data = {
             type: 'ALARM_ACTION',
-            patientId: String(patientId),
+            actionId: `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+            patientId: String(patientId || ''),
             action: action, // 'clear', 'snooze', 'silence', 'delete'
             newTime: newTime,
+            remKey: remKey,
             timestamp: Date.now()
         };
 
-        // بث محلي للتابات الأخرى على نفس الجهاز
+        // 1. بث محلي للتابات الأخرى على نفس الجهاز (0ms)
         try {
             if (localAlarmBroadcast) {
                 localAlarmBroadcast.postMessage(data);
             }
         } catch (e) {}
 
-        // بث سحابي للأجهزة والمتصفحات الأخرى
+        // 2. التأكد من اتصال القناة السحابية وإرسال الإشارة فوراً
+        initRemoteAlarmBroadcastChannel(false);
         try {
-            if (remoteAlarmChannel) {
+            if (remoteAlarmChannel && _remoteAlarmChannelJoined) {
                 remoteAlarmChannel.send({
                     type: 'broadcast',
                     event: 'ALARM_ACTION',
                     payload: data
                 });
+            } else {
+                _pendingRemoteAlarmPayloads.push(data);
             }
-        } catch (e) {}
+        } catch (e) {
+            _pendingRemoteAlarmPayloads.push(data);
+        }
     }
 
     // 2. المراقبة اللحظية لقاعدة البيانات (Database Realtime Sync)
@@ -16949,10 +17326,17 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         setInterval(syncActiveAlarmsFromDB, 30000);
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) {
+                initRemoteAlarmBroadcastChannel(false);
                 syncActiveAlarmsFromDB();
                 checkAlarmsTick();
             }
         });
+        window.addEventListener('focus', () => initRemoteAlarmBroadcastChannel(false));
+        window.addEventListener('online', () => initRemoteAlarmBroadcastChannel(true));
+        if (loadAlarmFollowupToasts().length) {
+            renderAlarmFollowupToasts();
+            startAlarmFollowupTicker();
+        }
     }
 
     // 4. تشغيل التنبيه
@@ -16978,6 +17362,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
     function playSensorAlert(patient) {
         window.currentlyRingingId = patient.id;
+        window._activeAlarmPatient = patient;
+        window._lastAlarmActionStatus = null;
         displayPatients();
         startTitleFlash(patient);
 
@@ -16989,18 +17375,52 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         // إطلاق إشعار ويندوز والخلفية فوراً عبر Service Worker
         triggerSystemBackgroundNotification(patient);
 
+        const nid = String(patient.nationalId || '').trim();
+        const rxList = getPatientAlarmRxList(patient);
+        const rxDisplay = rxList.length ? rxList.join(' / ') : 'بدون وصفة';
+        const rxPrimary = rxList[0] || '';
+        const pName = String(patient.patientName || '').trim();
+        const safeNidJs = nid.replace(/'/g, "\\'");
+        const safeRxJs = rxPrimary.replace(/'/g, "\\'");
+        const safePidJs = String(patient.id || '').replace(/'/g, "\\'");
+
         showModal(
-            '<span style="color: #d63031; font-weight: 900;">🚨 SENSOR TIME ALERT</span>',
-            `<div style="text-align:center; padding: 20px;">
-            <div style="font-size: 60px; animation: ring-shake 0.5s infinite;">🔔</div>
-            <h2 style="color: #2d3436; font-family: monospace; margin-top:15px;">${patient.nationalId}</h2>
-            <p style="font-weight: bold; color: #636e72;">محاولة رقم (${(patient.retry_count || 0) + 1} من 3)</p>
-         </div>`,
-            `<div style="display: flex; flex-direction: column; gap: 10px; width: 100%;">
-            <button class="btn-primary" onclick="clearReminder('${patient.id}')" style="background: #00b894; height: 50px; font-weight:900;">✅ تم الصرف (مسح نهائي في كل الأجهزة)</button>
-            <button class="btn-secondary" onclick="snoozeReminder('${patient.id}', 10)" style="height: 45px; font-weight:800;">💤 تأجيل 10 دقائق (في كل الأجهزة)</button>
-            <button class="btn-secondary" onclick="silenceAlarmEverywhere('${patient.id}')" style="background: #f1f2f6; border:none; height: 40px; color: #666; font-weight: 700;">🔇 صامت حالياً (إيقاف الصوت في كل الأجهزة)</button>
-        </div>`
+            '<span style="color: #dc2626; font-weight: 900;">🚨 تنبيه موعد المنبه</span>',
+            `<div class="mono-alarm-popup-wrap">
+                <div class="mono-alarm-hero">
+                    <div class="mono-alarm-bell">🔔</div>
+                    ${pName ? `<div style="font-size:15px;font-weight:900;color:#0f172a;margin-bottom:4px;">${escapeAlarmHtml(pName)}</div>` : ''}
+                    <span style="display:inline-block;background:#dc2626;color:#fff;font-size:11.5px;font-weight:800;padding:3px 12px;border-radius:999px;">
+                        محاولة رقم (${(patient.retry_count || 0) + 1} من 3)
+                    </span>
+                </div>
+                <div class="mono-alarm-info-grid">
+                    <div class="mono-alarm-info-row">
+                        <div>
+                            <div style="font-size:11px;font-weight:800;color:#64748b;">🆔 رقم الهوية</div>
+                            <div class="mono-alarm-val">${escapeAlarmHtml(nid || '-')}</div>
+                        </div>
+                        <button type="button" class="mono-alarm-copy-mini" onclick="copyAlarmField('id','${safeNidJs}','${safeRxJs}')">نسخ الهوية</button>
+                    </div>
+                    <div class="mono-alarm-info-row">
+                        <div>
+                            <div style="font-size:11px;font-weight:800;color:#64748b;">💊 رقم الوصفة</div>
+                            <div class="mono-alarm-val">${escapeAlarmHtml(rxDisplay)}</div>
+                        </div>
+                        ${rxPrimary ? `<button type="button" class="mono-alarm-copy-mini" style="background:#0f766e;" onclick="copyAlarmField('rx','${safeNidJs}','${safeRxJs}')">نسخ الوصفة</button>` : ''}
+                    </div>
+                </div>
+                <button type="button" class="mono-alarm-copy-both" onclick="copyAlarmField('both','${safeNidJs}','${safeRxJs}')">
+                    📋 نسخ الهوية + الوصفة معاً
+                </button>
+            </div>`,
+            `<div style="display: flex; flex-direction: column; gap: 8px; width: 100%; grid-column: 1 / -1;">
+                <button class="btn-primary" onclick="clearReminder('${safePidJs}')" style="background: linear-gradient(135deg,#059669,#10b981); border:none; height: 48px; font-weight:900; border-radius:14px;">✅ تم الصرف — إيقاف ومسح في كل الأجهزة</button>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                    <button class="btn-secondary" onclick="snoozeReminder('${safePidJs}', 10)" style="height: 44px; font-weight:800; border-radius:12px;">💤 تأجيل 10 دقائق</button>
+                    <button class="btn-secondary" onclick="silenceAlarmEverywhere('${safePidJs}')" style="background: #fef3c7; border:1px solid #fcd34d; height: 44px; color: #92400e; font-weight: 800; border-radius:12px;">🔇 صامت بكل الأجهزة</button>
+                </div>
+            </div>`
         );
     }
 
@@ -17016,21 +17436,26 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
     // إيقاف الصوت وجعله صامتاً في كل الأجهزة فوراً
     function silenceAlarmEverywhere(patientId) {
+        const p = patients.find(pat => String(pat.id) === String(patientId)) || window._activeAlarmPatient;
+        window._lastAlarmActionStatus = 'muted';
+        broadcastAlarmAction(patientId, 'silence', null);
         stopAlarmSound();
         closeModal();
-        broadcastAlarmAction(patientId, 'silence', null);
+        if (p) showAlarmFollowupToast(p, 'muted');
         showToast('🔇 تم إيقاف صوت المنبه في كافة الأجهزة فوراً');
     }
     window.silenceAlarmEverywhere = silenceAlarmEverywhere;
 
     // 5. مسح المنبه نهائياً
     async function clearReminder(patientId) {
+        const p = patients.find(pat => String(pat.id) === String(patientId)) || window._activeAlarmPatient;
+        window._lastAlarmActionStatus = 'cleared';
+        broadcastAlarmAction(patientId, 'clear', null);
         stopAlarmSound();
         closeModal();
-        broadcastAlarmAction(patientId, 'clear', null);
+        if (p) showAlarmFollowupToast(p, 'cleared');
 
         // تحديث محلي فوري
-        const p = patients.find(pat => String(pat.id) === String(patientId));
         if (p) {
             p.sensor_reminder = null;
             p.retry_count = 0;
@@ -17054,16 +17479,19 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
     // 6. تأجيل المنبه 10 دقائق
     async function snoozeReminder(patientId, minutes = 10) {
-        stopAlarmSound();
-        closeModal();
-        const future = new Date(new Date().getTime() + minutes * 60000);
-        const formattedTime = `${future.getFullYear()}-${String(future.getMonth() + 1).padStart(2, '0')}-${String(future.getDate()).padStart(2, '0')}T${String(future.getHours()).padStart(2, '0')}:${String(future.getMinutes()).padStart(2, '0')}`;
+        const p = patients.find(pat => String(pat.id) === String(patientId)) || window._activeAlarmPatient;
+        window._lastAlarmActionStatus = 'snoozed';
+        const accurateUtcMs = Date.now() + (window._saudiTimeOffsetMs || 0);
+        const saudiFuture = new Date(accurateUtcMs + (3 * 3600000) + (minutes * 60000));
+        const formattedTime = `${saudiFuture.getUTCFullYear()}-${String(saudiFuture.getUTCMonth() + 1).padStart(2, '0')}-${String(saudiFuture.getUTCDate()).padStart(2, '0')}T${String(saudiFuture.getUTCHours()).padStart(2, '0')}:${String(saudiFuture.getUTCMinutes()).padStart(2, '0')}`;
 
         // بث الإيقاف والتأجيل فوراً لكافة الأجهزة
         broadcastAlarmAction(patientId, 'snooze', formattedTime);
+        stopAlarmSound();
+        closeModal();
+        if (p) showAlarmFollowupToast(p, 'snoozed');
 
         // تحديث محلي فوري
-        const p = patients.find(pat => String(pat.id) === String(patientId));
         if (p) {
             p.sensor_reminder = formattedTime;
             p.retry_count = 0;
