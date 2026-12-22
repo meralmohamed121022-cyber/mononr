@@ -17581,13 +17581,13 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         // 2. مؤقت احتياطي قياسي في الصفحة
         setInterval(checkAlarmsTick, 1000);
 
-        // 3. مزامنة خفيفة كل 30 ثانية + فحص سريع كل 2.5 ثانية أثناء الرنين لضمان إيقاف الصوت على كل الأجهزة حتى لو انقطع البث
+        // 3. مزامنة خفيفة كل 30 ثانية + فحص سريع كل 1.5 ثانية أثناء الرنين لضمان إيقاف الصوت على كل الأجهزة فوراً عبر Supabase حتى لو انقطع البث
         setInterval(syncActiveAlarmsFromDB, 30000);
         setInterval(() => {
             if (window.currentlyRingingId) {
                 syncActiveAlarmsFromDB();
             }
-        }, 2500);
+        }, 1500);
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) {
                 initRemoteAlarmBroadcastChannel(false);
@@ -17796,15 +17796,36 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         displayPatients();
     }
 
-    // إيقاف الصوت وجعله صامتاً في كل الأجهزة فوراً
-    function silenceAlarmEverywhere(patientId) {
+    // إيقاف الصوت وجعله صامتاً في كل الأجهزة فوراً — يعمل بمثابة إلغاء فوري في Supabase
+    async function silenceAlarmEverywhere(patientId) {
         const p = patients.find(pat => String(pat.id) === String(patientId)) || window._activeAlarmPatient;
         window._lastAlarmActionStatus = 'muted';
         broadcastAlarmAction(patientId, 'silence', null);
         stopAlarmSound();
         closeModal();
-        if (p) showAlarmFollowupToast(p, 'muted');
-        showToast('🔇 تم إيقاف صوت المنبه في كافة الأجهزة فوراً');
+        if (p) {
+            if (p.sensor_reminder) {
+                const norm = String(p.sensor_reminder).trim().replace(' ', 'T').slice(0, 16);
+                window._rungAlarmKeys = window._rungAlarmKeys || {};
+                window._rungAlarmKeys[`${p.id}_${norm}`] = true;
+            }
+            p.sensor_reminder = null;
+            p.retry_count = 0;
+            showAlarmFollowupToast(p, 'muted');
+        }
+        displayPatients();
+        showToast('🔇 تم كتم الصوت وإلغاء المنبه في كافة الأجهزة فوراً');
+
+        try {
+            const { error } = await supabaseClient
+                .from('patients')
+                .update({ sensor_reminder: null })
+                .eq('id', patientId);
+            if (error) throw error;
+        } catch (err) {
+            console.error('Silence/Clear Cloud Error:', err);
+            showToast('⚠️ تم الكتم محلياً، لكن فشل تحديث السحابة');
+        }
     }
     window.silenceAlarmEverywhere = silenceAlarmEverywhere;
 

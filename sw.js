@@ -3,7 +3,7 @@
 // يعمل حتى عند إغلاق التبويب من خلال نظام إشعارات الويندوز
 // ========================================================
 
-const CACHE_NAME = 'mwrs-cache-v3';
+const CACHE_NAME = 'mwrs-cache-v4';
 
 self.addEventListener('install', (event) => {
     self.skipWaiting();
