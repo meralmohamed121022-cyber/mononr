@@ -17762,6 +17762,20 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         );
     }
 
+    let _alarmAutoStopSoundTimer = null;
+
+    function stopAlarmAudioOnly() {
+        if (_alarmAutoStopSoundTimer) {
+            clearTimeout(_alarmAutoStopSoundTimer);
+            _alarmAutoStopSoundTimer = null;
+        }
+        try {
+            alertAudio.pause();
+            alertAudio.currentTime = 0;
+        } catch (e) {}
+        stopFallbackSiren();
+    }
+
     function playSensorAlert(patient) {
         window.currentlyRingingId = patient.id;
         window._activeAlarmPatient = patient;
@@ -17771,10 +17785,15 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         displayPatients();
         startTitleFlash(patient);
 
+        stopAlarmAudioOnly();
         alertAudio.currentTime = 0;
         alertAudio.play().catch(() => {
             startFallbackSiren();
         });
+        // إيقاف الصوت تلقائياً بعد ثانيتين مع بقاء نافذة التنبيه ظاهرة
+        _alarmAutoStopSoundTimer = setTimeout(() => {
+            stopAlarmAudioOnly();
+        }, 2000);
 
         // إطلاق إشعار ويندوز والخلفية فوراً عبر Service Worker
         triggerSystemBackgroundNotification(patient);
@@ -17783,11 +17802,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     }
 
     function stopAlarmSound() {
-        try {
-            alertAudio.pause();
-            alertAudio.currentTime = 0;
-        } catch (e) {}
-        stopFallbackSiren();
+        stopAlarmAudioOnly();
         stopTitleFlash();
         removeAlarmMinBubble();
         window.currentlyRingingId = null;
