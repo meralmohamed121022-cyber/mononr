@@ -17057,12 +17057,15 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     }
     window.dismissAlarmFollowupToast = dismissAlarmFollowupToast;
 
+    let _lastFollowupRenderKey = '';
+
     function renderAlarmFollowupToasts() {
         const list = loadAlarmFollowupToasts();
         saveAlarmFollowupToasts(list);
         const stack = document.getElementById('alarmFollowupToastStack');
         if (!list.length) {
             if (stack) stack.innerHTML = '';
+            _lastFollowupRenderKey = '';
             return;
         }
         const host = ensureAlarmFollowupContainer();
@@ -17077,11 +17080,38 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const minBubble = document.getElementById('alarmMinBubble');
         host.style.bottom = (minBubble && minBubble.style.display !== 'none') ? '104px' : '20px';
 
+        const R = 21, C = 2 * Math.PI * R;
+        const nextKey = list.map(t => `${t.id}:${t.status}:${t.createdAt}`).join('|');
+
+        // تحديث الأرقام فقط بدون إعادة بناء الـ DOM حتى يظل التوست ثابتاً تماماً بدون حركة كل ثانية
+        if (nextKey === _lastFollowupRenderKey && host.children.length === list.length) {
+            list.forEach(t => {
+                const card = host.querySelector(`[data-followup-id="${CSS.escape(String(t.id))}"]`);
+                if (!card) return;
+                const elapsedSec = Math.max(0, Math.floor((now - (t.createdAt || now)) / 1000));
+                const mm = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+                const ss = String(elapsedSec % 60).padStart(2, '0');
+                const pct = Math.max(0, Math.min(1, elapsedSec / 1800));
+                const offset = (C * (1 - pct)).toFixed(2);
+                const elapsedText = elapsedSec < 60
+                    ? `${elapsedSec} ثانية`
+                    : `${Math.floor(elapsedSec / 60)} د ${elapsedSec % 60} ث`;
+                const meta = statusMeta[t.status] || statusMeta.closed;
+                const timeEl = card.querySelector('.js-followup-time');
+                const labelEl = card.querySelector('.js-followup-label');
+                const ringEl = card.querySelector('.js-followup-ring');
+                if (timeEl) timeEl.textContent = `${mm}:${ss}`;
+                if (labelEl) labelEl.textContent = `${meta.label} ${elapsedText}`;
+                if (ringEl) ringEl.setAttribute('stroke-dashoffset', offset);
+            });
+            return;
+        }
+
+        _lastFollowupRenderKey = nextKey;
         host.innerHTML = list.map(t => {
             const elapsedSec = Math.max(0, Math.floor((now - (t.createdAt || now)) / 1000));
             const mm = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
             const ss = String(elapsedSec % 60).padStart(2, '0');
-            const R = 21, C = 2 * Math.PI * R;
             const pct = Math.max(0, Math.min(1, elapsedSec / 1800));
             const offset = (C * (1 - pct)).toFixed(2);
             const meta = statusMeta[t.status] || statusMeta.closed;
@@ -17094,17 +17124,17 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 ? `${elapsedSec} ثانية`
                 : `${Math.floor(elapsedSec / 60)} د ${elapsedSec % 60} ث`;
             return `
-                <div class="mono-alarm-followup-card ${meta.cls}">
+                <div class="mono-alarm-followup-card ${meta.cls}" data-followup-id="${escapeAlarmHtml(t.id)}">
                     <div style="display:flex;align-items:center;gap:10px;">
                         <div style="position:relative;width:50px;height:50px;display:grid;place-items:center;flex-shrink:0;">
                             <svg width="50" height="50" style="transform:rotate(-90deg);">
                                 <circle cx="25" cy="25" r="${R}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="4.5"></circle>
-                                <circle cx="25" cy="25" r="${R}" fill="none" stroke="${meta.color}" stroke-width="4.5" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${offset}" stroke-linecap="round"></circle>
+                                <circle class="js-followup-ring" cx="25" cy="25" r="${R}" fill="none" stroke="${meta.color}" stroke-width="4.5" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${offset}" stroke-linecap="round"></circle>
                             </svg>
-                            <span style="position:absolute;font-size:10.5px;font-weight:900;font-family:monospace;color:${meta.color};">${mm}:${ss}</span>
+                            <span class="js-followup-time" style="position:absolute;font-size:10.5px;font-weight:900;font-family:monospace;color:${meta.color};">${mm}:${ss}</span>
                         </div>
                         <div style="flex:1;min-width:0;line-height:1.38;">
-                            <div style="font-size:10.5px;font-weight:900;color:${meta.color};">${meta.label} ${elapsedText}</div>
+                            <div class="js-followup-label" style="font-size:10.5px;font-weight:900;color:${meta.color};">${meta.label} ${elapsedText}</div>
                             <div style="font-size:12.5px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:right;">🆔 ${nidEsc}</div>
                             <div style="font-size:11.5px;font-weight:800;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:right;">💊 ${rxEsc}</div>
                         </div>
@@ -17218,8 +17248,11 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             window._rungAlarmKeys[`${p.id}_${norm}`] = true;
         }
 
-        // إذا كان هذا المنبه يرن حالياً على هذا المتصفح/الجهاز -> أوقف الصوت والمودال فوراً + اعرض توست المتابعة 30 دقيقة
-        if (window.currentlyRingingId && (String(window.currentlyRingingId) === String(patientId) || !patientId)) {
+        // إذا كان هذا المنبه يرن حالياً على هذا المتصفح/الجهاز أو أي صوت شغال -> أوقفه فوراً + اعرض توست المتابعة 30 دقيقة
+        const shouldStopSound = (action === 'silence' || action === 'clear' || action === 'delete' || action === 'snooze');
+        const isMatchingRinging = window.currentlyRingingId && (String(window.currentlyRingingId) === String(patientId) || !patientId);
+        const isAudioStillPlaying = (typeof alertAudio !== 'undefined' && alertAudio && !alertAudio.paused) || !!_fallbackSirenTimer;
+        if (isMatchingRinging || (shouldStopSound && isAudioStillPlaying && (!patientId || !window.currentlyRingingId || String(window.currentlyRingingId) === String(patientId)))) {
             console.log(`🔕 Stopping ringing alarm remotely for patient ${patientId} (Action: ${action})`);
             const statusMap = { clear: 'cleared', delete: 'cleared', silence: 'muted', snooze: 'snoozed' };
             const followStatus = statusMap[action] || 'muted';
@@ -17277,25 +17310,33 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             localStorage.setItem('mono_alarm_sync_evt_v1', JSON.stringify(data));
         } catch (e) {}
 
-        // 2. التأكد من اتصال القناة السحابية وإرسال الإشارة فوراً
+        // 2. التأكد من اتصال القناة السحابية وإرسال الإشارة فوراً (مع إعادة إرسال سريعة لمنع فقدان أي حزمة)
+        const sendCloudBroadcast = () => {
+            try {
+                if (remoteAlarmChannel && _remoteAlarmChannelJoined) {
+                    remoteAlarmChannel.send({
+                        type: 'broadcast',
+                        event: 'ALARM_ACTION',
+                        payload: data
+                    });
+                    return true;
+                }
+            } catch (e) {}
+            return false;
+        };
+
         initRemoteAlarmBroadcastChannel(false);
-        try {
-            if (remoteAlarmChannel && _remoteAlarmChannelJoined) {
-                remoteAlarmChannel.send({
-                    type: 'broadcast',
-                    event: 'ALARM_ACTION',
-                    payload: data
-                });
-            } else {
-                _pendingRemoteAlarmPayloads.push(data);
-                setTimeout(() => {
-                    if (_pendingRemoteAlarmPayloads.length) {
-                        initRemoteAlarmBroadcastChannel(true);
-                    }
-                }, 400);
-            }
-        } catch (e) {
+        if (sendCloudBroadcast()) {
+            // إعادة إرسال بنفس actionId (تُمنع من التكرار عند المستقبل) لضمان وصول الكتم فوراً لكل الأجهزة
+            setTimeout(sendCloudBroadcast, 250);
+            setTimeout(sendCloudBroadcast, 850);
+        } else {
             _pendingRemoteAlarmPayloads.push(data);
+            setTimeout(() => {
+                if (_pendingRemoteAlarmPayloads.length) {
+                    initRemoteAlarmBroadcastChannel(true);
+                }
+            }, 350);
         }
     }
 
@@ -17679,10 +17720,16 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                             🇸🇦 ${saudiTimeStr}
                         </span>
                     </div>
-                    <button type="button" class="mono-alarm-min-btn" onclick="minimizeAlarmModal()">
-                        <span>—</span>
-                        <span>تصغير لدائرة عائمة</span>
-                    </button>
+                    <div style="display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                        <button type="button" onclick="silenceAlarmEverywhere('${safePidJs}')" style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,#f59e0b,#d97706);border:1px solid #fde68a;color:#0f172a;border-radius:999px;padding:7px 14px;font-size:12px;font-weight:900;cursor:pointer;box-shadow:0 6px 16px rgba(245,158,11,0.38);">
+                            <span>🔇</span>
+                            <span>كتم الصوت بكل الأجهزة</span>
+                        </button>
+                        <button type="button" class="mono-alarm-min-btn" style="margin-top:0;" onclick="minimizeAlarmModal()">
+                            <span>—</span>
+                            <span>تصغير لدائرة</span>
+                        </button>
+                    </div>
                 </div>
                 <div class="mono-alarm-info-grid">
                     <div class="mono-alarm-info-row">
