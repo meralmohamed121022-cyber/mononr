@@ -16555,6 +16555,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     // محرك صوت احتياطي مدمج (Web Audio API) يعمل بدون إنترنت أو لو حظر الفايروول رابط الصوت الخارجي
     let _fallbackAudioCtx = null;
     let _fallbackSirenTimer = null;
+    let _activeSirenNodes = [];
 
     function unlockAudioOnInteraction() {
         try {
@@ -16580,7 +16581,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             if (_fallbackAudioCtx.state === 'suspended') _fallbackAudioCtx.resume().catch(() => {});
 
             const playBeep = () => {
-                if (!_fallbackAudioCtx) return;
+                if (!_fallbackAudioCtx || !window.currentlyRingingId) return;
                 const osc = _fallbackAudioCtx.createOscillator();
                 const gain = _fallbackAudioCtx.createGain();
                 osc.type = 'triangle';
@@ -16590,6 +16591,10 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 gain.gain.exponentialRampToValueAtTime(0.01, _fallbackAudioCtx.currentTime + 0.35);
                 osc.connect(gain);
                 gain.connect(_fallbackAudioCtx.destination);
+                _activeSirenNodes.push(osc);
+                osc.onended = () => {
+                    _activeSirenNodes = _activeSirenNodes.filter(n => n !== osc);
+                };
                 osc.start();
                 osc.stop(_fallbackAudioCtx.currentTime + 0.36);
             };
@@ -16602,6 +16607,13 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         if (_fallbackSirenTimer) {
             clearInterval(_fallbackSirenTimer);
             _fallbackSirenTimer = null;
+        }
+        if (_activeSirenNodes.length) {
+            _activeSirenNodes.forEach(osc => {
+                try { osc.stop(0); } catch (e) {}
+                try { osc.disconnect(); } catch (e) {}
+            });
+            _activeSirenNodes = [];
         }
     }
 
@@ -16654,6 +16666,18 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             }
         };
     }
+
+    // قناة احتياطية فورية عبر localStorage بين التابات (0ms Fallback)
+    window.addEventListener('storage', (event) => {
+        if (event.key === 'mono_alarm_sync_evt_v1' && event.newValue) {
+            try {
+                const payload = JSON.parse(event.newValue);
+                if (payload && payload.type === 'ALARM_ACTION') {
+                    handleRemoteAlarmAction(payload);
+                }
+            } catch (e) {}
+        }
+    });
 
     // 2. قناة البث المباشر السحابية بين كافة الأجهزة والمتصفحات (Supabase Realtime Broadcast)
     let remoteAlarmChannel = null;
@@ -16729,111 +16753,268 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             stack = document.createElement('div');
             stack.id = 'alarmFollowupToastStack';
             stack.setAttribute('dir', 'rtl');
-            stack.style.cssText = 'position:fixed;bottom:92px;left:20px;z-index:99989;display:flex;flex-direction:column-reverse;gap:10px;max-width:340px;width:calc(100vw - 40px);pointer-events:none;font-family:Cairo,system-ui,sans-serif;';
+            stack.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:99991;display:flex;flex-direction:column-reverse;gap:10px;max-width:348px;width:calc(100vw - 40px);pointer-events:none;font-family:Cairo,system-ui,sans-serif;';
             document.body.appendChild(stack);
+        } else {
+            stack.style.right = '20px';
+            stack.style.left = 'auto';
+            stack.style.bottom = '20px';
         }
         if (!document.getElementById('alarmUiEnhancedStyles')) {
             const st = document.createElement('style');
             st.id = 'alarmUiEnhancedStyles';
             st.textContent = `
                 @keyframes monoAlarmBellSwing {
-                    0%,100% { transform: rotate(-10deg) scale(1); }
-                    50% { transform: rotate(10deg) scale(1.06); }
+                    0%,100% { transform: rotate(-12deg) scale(1); }
+                    50% { transform: rotate(12deg) scale(1.07); }
                 }
-                @keyframes monoToastSlideUp {
-                    from { opacity: 0; transform: translateY(14px) scale(0.97); }
-                    to { opacity: 1; transform: translateY(0) scale(1); }
+                @keyframes monoAlarmRadar {
+                    0% { transform: scale(0.72); opacity: 0.75; }
+                    100% { transform: scale(1.65); opacity: 0; }
                 }
-                .mono-alarm-followup-card {
-                    pointer-events: auto;
-                    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-                    color: #f8fafc;
-                    border: 1.5px solid rgba(56, 189, 248, 0.55);
-                    border-radius: 18px;
-                    padding: 12px 14px;
-                    box-shadow: 0 14px 36px rgba(2, 132, 199, 0.28), 0 4px 12px rgba(15, 23, 42, 0.35);
-                    animation: monoToastSlideUp 0.28s ease;
+                @keyframes monoToastSlideInRight {
+                    from { opacity: 0; transform: translateX(28px) scale(0.96); }
+                    to { opacity: 1; transform: translateX(0) scale(1); }
                 }
-                .mono-alarm-followup-card.status-muted { border-color: rgba(245, 158, 11, 0.65); }
-                .mono-alarm-followup-card.status-cleared { border-color: rgba(16, 185, 129, 0.65); }
-                .mono-alarm-followup-card.status-snoozed { border-color: rgba(129, 140, 248, 0.65); }
+                @keyframes monoBubblePulse {
+                    0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.65), 0 12px 28px rgba(15,23,42,0.55); }
+                    50% { box-shadow: 0 0 0 14px rgba(239,68,68,0), 0 14px 32px rgba(239,68,68,0.45); }
+                }
+                /* === CSS Art Alarm Modal === */
+                .modal-box.mono-alarm-modal-art {
+                    background: linear-gradient(160deg, #0b1220 0%, #111c33 58%, #0f172a 100%) !important;
+                    border: 1.5px solid rgba(248, 113, 113, 0.45) !important;
+                    border-radius: 26px !important;
+                    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255,255,255,0.06) inset, 0 0 42px rgba(239,68,68,0.22) !important;
+                    color: #f8fafc !important;
+                    overflow: hidden !important;
+                    max-width: 440px !important;
+                    width: calc(100vw - 24px) !important;
+                }
+                .modal-box.mono-alarm-modal-art .modal-header {
+                    background: linear-gradient(90deg, rgba(220,38,38,0.22), rgba(15,23,42,0.6)) !important;
+                    border-bottom: 1px solid rgba(255,255,255,0.09) !important;
+                    padding: 13px 16px !important;
+                    display: flex !important;
+                    align-items: center !important;
+                    justify-content: space-between !important;
+                    gap: 8px !important;
+                }
+                .modal-box.mono-alarm-modal-art .modal-title {
+                    color: #fecaca !important;
+                    font-weight: 900 !important;
+                    font-size: 15px !important;
+                    display: flex !important;
+                    align-items: center !important;
+                    gap: 8px !important;
+                }
+                .modal-box.mono-alarm-modal-art .modal-close {
+                    background: rgba(255,255,255,0.09) !important;
+                    color: #e2e8f0 !important;
+                    border: 1px solid rgba(255,255,255,0.14) !important;
+                    border-radius: 10px !important;
+                    width: 32px !important;
+                    height: 32px !important;
+                    line-height: 1 !important;
+                    font-size: 18px !important;
+                }
+                .modal-box.mono-alarm-modal-art .modal-close:hover {
+                    background: rgba(239,68,68,0.35) !important;
+                    color: #fff !important;
+                }
+                .modal-box.mono-alarm-modal-art .modal-content {
+                    padding: 14px 16px 8px !important;
+                    background: transparent !important;
+                }
+                .modal-box.mono-alarm-modal-art .modal-actions {
+                    padding: 10px 16px 16px !important;
+                    background: rgba(2,6,23,0.4) !important;
+                    border-top: 1px solid rgba(255,255,255,0.08) !important;
+                }
                 .mono-alarm-popup-wrap {
                     direction: rtl;
                     text-align: center;
-                    padding: 6px 4px 2px;
                     font-family: Cairo, system-ui, sans-serif;
                 }
                 .mono-alarm-hero {
-                    background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%);
-                    border: 1.5px solid #fecdd3;
-                    border-radius: 18px;
-                    padding: 14px 12px;
+                    position: relative;
+                    background: radial-gradient(circle at 50% 35%, rgba(239,68,68,0.28) 0%, rgba(15,23,42,0.5) 72%);
+                    border: 1px solid rgba(248,113,113,0.35);
+                    border-radius: 20px;
+                    padding: 18px 12px 14px;
                     margin-bottom: 12px;
+                    overflow: hidden;
                 }
+                .mono-alarm-radar-wrap {
+                    position: relative;
+                    width: 82px;
+                    height: 82px;
+                    margin: 0 auto 10px;
+                    display: grid;
+                    place-items: center;
+                }
+                .mono-alarm-radar-ring {
+                    position: absolute;
+                    inset: 0;
+                    border-radius: 50%;
+                    border: 2px solid rgba(248,113,113,0.65);
+                    animation: monoAlarmRadar 1.7s ease-out infinite;
+                }
+                .mono-alarm-radar-ring.delay { animation-delay: 0.85s; }
                 .mono-alarm-bell {
+                    position: relative;
+                    z-index: 2;
                     width: 60px; height: 60px; border-radius: 50%;
-                    margin: 0 auto 8px;
-                    background: linear-gradient(135deg, #ef4444, #dc2626);
+                    background: linear-gradient(145deg, #f87171 0%, #dc2626 55%, #991b1b 100%);
                     color: #fff;
                     display: grid; place-items: center;
-                    font-size: 30px;
-                    box-shadow: 0 10px 24px rgba(220, 38, 38, 0.35);
+                    font-size: 28px;
+                    box-shadow: 0 10px 28px rgba(220, 38, 38, 0.55), 0 0 0 4px rgba(254,202,202,0.16);
                     animation: monoAlarmBellSwing 0.55s ease-in-out infinite;
                 }
+                .mono-alarm-min-btn {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 5px;
+                    background: rgba(56,189,248,0.14);
+                    border: 1px solid rgba(56,189,248,0.45);
+                    color: #bae6fd;
+                    border-radius: 999px;
+                    padding: 5px 12px;
+                    font-size: 11.5px;
+                    font-weight: 800;
+                    cursor: pointer;
+                    margin-top: 8px;
+                    transition: transform 0.15s ease, background 0.15s ease;
+                }
+                .mono-alarm-min-btn:hover { background: rgba(56,189,248,0.28); transform: translateY(-1px); }
                 .mono-alarm-info-grid {
                     display: grid;
                     grid-template-columns: 1fr;
                     gap: 8px;
-                    margin-bottom: 12px;
+                    margin-bottom: 10px;
                     text-align: right;
                 }
                 .mono-alarm-info-row {
                     display: flex;
                     align-items: center;
                     justify-content: space-between;
-                    gap: 8px;
-                    background: #f8fafc;
-                    border: 1.5px solid #e2e8f0;
+                    gap: 10px;
+                    background: rgba(255,255,255,0.05);
+                    border: 1px solid rgba(148,163,184,0.22);
                     border-radius: 14px;
                     padding: 9px 12px;
                 }
+                .mono-alarm-val {
+                    font-family: 'Courier New', monospace;
+                    font-size: 16px;
+                    font-weight: 900;
+                    color: #f8fafc;
+                    direction: ltr;
+                    unicode-bidi: isolate;
+                    letter-spacing: 0.4px;
+                }
                 .mono-alarm-copy-mini {
-                    background: #0ea5e9;
+                    background: linear-gradient(135deg, #0ea5e9, #0284c7);
                     color: #fff;
                     border: none;
                     border-radius: 10px;
-                    padding: 6px 10px;
-                    font-size: 12px;
+                    padding: 6px 11px;
+                    font-size: 11.5px;
                     font-weight: 800;
                     cursor: pointer;
                     white-space: nowrap;
-                    transition: transform 0.15s ease, opacity 0.15s ease;
+                    transition: transform 0.15s ease, filter 0.15s ease;
                 }
-                .mono-alarm-copy-mini:hover { transform: translateY(-1px); opacity: 0.92; }
+                .mono-alarm-copy-mini:hover { transform: translateY(-1px); filter: brightness(1.1); }
                 .mono-alarm-copy-both {
                     width: 100%;
                     background: linear-gradient(135deg, #6366f1, #4f46e5);
                     color: #fff;
-                    border: none;
+                    border: 1px solid rgba(165,180,252,0.35);
                     border-radius: 14px;
-                    padding: 11px 14px;
-                    font-size: 14px;
+                    padding: 10px 14px;
+                    font-size: 13.5px;
                     font-weight: 900;
                     cursor: pointer;
-                    margin-bottom: 10px;
-                    box-shadow: 0 8px 20px rgba(79, 70, 229, 0.28);
+                    box-shadow: 0 8px 22px rgba(79, 70, 229, 0.35);
+                    transition: transform 0.15s ease, filter 0.15s ease;
                 }
-                .mono-alarm-copy-both:hover { filter: brightness(1.06); }
-                .mono-alarm-val {
-                    font-family: 'Courier New', monospace;
+                .mono-alarm-copy-both:hover { transform: translateY(-1px); filter: brightness(1.08); }
+                /* === Floating Minimized Circular Bubble === */
+                #alarmMinBubble {
+                    position: fixed;
+                    bottom: 24px;
+                    right: 24px;
+                    z-index: 99995;
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    font-family: Cairo, system-ui, sans-serif;
+                }
+                .mono-alarm-circle-btn {
+                    position: relative;
+                    width: 68px;
+                    height: 68px;
+                    border-radius: 50%;
+                    border: 2.5px solid #fca5a5;
+                    background: radial-gradient(circle at 30% 30%, #ef4444, #991b1b);
+                    color: #fff;
+                    display: flex;
+                    flex-direction: column;
+                    align-items: center;
+                    justify-content: center;
+                    cursor: pointer;
+                    animation: monoBubblePulse 1.4s ease-in-out infinite;
+                    transition: transform 0.18s ease;
+                }
+                .mono-alarm-circle-btn:hover { transform: scale(1.08); }
+                .mono-alarm-circle-icon { font-size: 22px; line-height: 1; animation: monoAlarmBellSwing 0.55s ease-in-out infinite; }
+                .mono-alarm-circle-time { font-size: 10px; font-weight: 900; font-family: monospace; margin-top: 2px; }
+                .mono-alarm-bubble-mute {
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 50%;
+                    border: 1.5px solid rgba(251,191,36,0.7);
+                    background: linear-gradient(135deg, #1e293b, #0f172a);
+                    color: #fbbf24;
                     font-size: 15px;
-                    font-weight: 900;
-                    color: #0f172a;
-                    direction: ltr;
-                    unicode-bidi: isolate;
+                    cursor: pointer;
+                    display: grid;
+                    place-items: center;
+                    box-shadow: 0 8px 20px rgba(0,0,0,0.4);
                 }
+                /* === Bottom-Right Follow-Up Elapsed Toast === */
+                .mono-alarm-followup-card {
+                    pointer-events: auto;
+                    background: linear-gradient(145deg, rgba(11,18,32,0.97) 0%, rgba(23,37,60,0.97) 100%);
+                    color: #f8fafc;
+                    border: 1.5px solid rgba(56, 189, 248, 0.58);
+                    border-radius: 20px;
+                    padding: 12px 13px;
+                    box-shadow: 0 16px 38px rgba(2, 132, 199, 0.25), 0 4px 16px rgba(0, 0, 0, 0.42);
+                    backdrop-filter: blur(10px);
+                    animation: monoToastSlideInRight 0.28s ease;
+                }
+                .mono-alarm-followup-card.status-muted { border-color: rgba(245, 158, 11, 0.72); box-shadow: 0 14px 34px rgba(245,158,11,0.18), 0 4px 16px rgba(0,0,0,0.42); }
+                .mono-alarm-followup-card.status-cleared { border-color: rgba(16, 185, 129, 0.72); box-shadow: 0 14px 34px rgba(16,185,129,0.2), 0 4px 16px rgba(0,0,0,0.42); }
+                .mono-alarm-followup-card.status-snoozed { border-color: rgba(129, 140, 248, 0.72); }
+                .mono-followup-btn-row { display: grid; grid-template-columns: 1fr 1fr 1.35fr; gap: 6px; margin-top: 9px; }
+                .mono-followup-btn {
+                    border: none;
+                    border-radius: 10px;
+                    padding: 6px 8px;
+                    font-size: 11px;
+                    font-weight: 800;
+                    cursor: pointer;
+                    color: #fff;
+                    transition: transform 0.14s ease, filter 0.14s ease;
+                    white-space: nowrap;
+                }
+                .mono-followup-btn:hover { transform: translateY(-1px); filter: brightness(1.1); }
                 @media (max-width: 520px) {
                     #alarmFollowupToastStack { left: 10px; right: 10px; width: auto; max-width: none; bottom: 86px; }
+                    #alarmMinBubble { right: 14px; bottom: 18px; }
                 }
             `;
             document.head.appendChild(st);
@@ -16887,17 +17068,21 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const host = ensureAlarmFollowupContainer();
         const now = Date.now();
         const statusMeta = {
-            muted: { label: '🔇 تم الكتم (متابعة)', cls: 'status-muted', color: '#fbbf24' },
-            cleared: { label: '✅ تم الإيقاف (متابعة)', cls: 'status-cleared', color: '#34d399' },
-            snoozed: { label: '💤 تم التأجيل (متابعة)', cls: 'status-snoozed', color: '#a5b4fc' },
-            closed: { label: '🔔 متابعة المنبه', cls: '', color: '#38bdf8' }
+            muted: { label: '🔇 تم الكتم — فات عليه', cls: 'status-muted', color: '#fbbf24' },
+            cleared: { label: '✅ تم الإيقاف/الصرف — فات عليه', cls: 'status-cleared', color: '#34d399' },
+            snoozed: { label: '💤 تم التأجيل — فات عليه', cls: 'status-snoozed', color: '#a5b4fc' },
+            closed: { label: '🔔 منبه سابق — فات عليه', cls: '', color: '#38bdf8' }
         };
+        // إذا كان هناك فقاعة مصغرة للمنبه، ارفع التوستات فوقها
+        const minBubble = document.getElementById('alarmMinBubble');
+        host.style.bottom = (minBubble && minBubble.style.display !== 'none') ? '104px' : '20px';
+
         host.innerHTML = list.map(t => {
-            const remSec = Math.max(0, Math.ceil((t.expiresAt - now) / 1000));
-            const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
-            const ss = String(remSec % 60).padStart(2, '0');
-            const R = 19, C = 2 * Math.PI * R;
-            const pct = Math.max(0, Math.min(1, remSec / 1800));
+            const elapsedSec = Math.max(0, Math.floor((now - (t.createdAt || now)) / 1000));
+            const mm = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+            const ss = String(elapsedSec % 60).padStart(2, '0');
+            const R = 21, C = 2 * Math.PI * R;
+            const pct = Math.max(0, Math.min(1, elapsedSec / 1800));
             const offset = (C * (1 - pct)).toFixed(2);
             const meta = statusMeta[t.status] || statusMeta.closed;
             const nidEsc = escapeAlarmHtml(t.nationalId || '-');
@@ -16905,25 +17090,30 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             const safeNidJs = (t.nationalId || '').replace(/'/g, "\\'");
             const safeRxJs = (t.rxCopy || '').replace(/'/g, "\\'");
             const safeIdJs = String(t.id || '').replace(/'/g, "\\'");
+            const elapsedText = elapsedSec < 60
+                ? `${elapsedSec} ثانية`
+                : `${Math.floor(elapsedSec / 60)} د ${elapsedSec % 60} ث`;
             return `
                 <div class="mono-alarm-followup-card ${meta.cls}">
                     <div style="display:flex;align-items:center;gap:10px;">
-                        <div style="position:relative;width:46px;height:46px;display:grid;place-items:center;flex-shrink:0;">
-                            <svg width="46" height="46" style="transform:rotate(-90deg);">
-                                <circle cx="23" cy="23" r="${R}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="4"></circle>
-                                <circle cx="23" cy="23" r="${R}" fill="none" stroke="${remSec <= 120 ? '#f43f5e' : meta.color}" stroke-width="4" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${offset}" stroke-linecap="round"></circle>
+                        <div style="position:relative;width:50px;height:50px;display:grid;place-items:center;flex-shrink:0;">
+                            <svg width="50" height="50" style="transform:rotate(-90deg);">
+                                <circle cx="25" cy="25" r="${R}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="4.5"></circle>
+                                <circle cx="25" cy="25" r="${R}" fill="none" stroke="${meta.color}" stroke-width="4.5" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${offset}" stroke-linecap="round"></circle>
                             </svg>
-                            <span style="position:absolute;font-size:10px;font-weight:900;font-family:monospace;">${mm}:${ss}</span>
+                            <span style="position:absolute;font-size:10.5px;font-weight:900;font-family:monospace;color:${meta.color};">${mm}:${ss}</span>
                         </div>
-                        <div style="flex:1;min-width:0;line-height:1.35;">
-                            <div style="font-size:10.5px;font-weight:800;color:${meta.color};">${meta.label}</div>
-                            <div style="font-size:12px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:right;">🆔 ${nidEsc}</div>
+                        <div style="flex:1;min-width:0;line-height:1.38;">
+                            <div style="font-size:10.5px;font-weight:900;color:${meta.color};">${meta.label} ${elapsedText}</div>
+                            <div style="font-size:12.5px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:right;">🆔 ${nidEsc}</div>
                             <div style="font-size:11.5px;font-weight:800;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:right;">💊 ${rxEsc}</div>
                         </div>
-                        <button type="button" onclick="dismissAlarmFollowupToast('${safeIdJs}')" title="حذف التوست" style="background:rgba(255,255,255,0.1);border:none;color:#e2e8f0;width:26px;height:26px;border-radius:8px;cursor:pointer;font-size:15px;font-weight:900;display:grid;place-items:center;flex-shrink:0;">×</button>
+                        <button type="button" onclick="dismissAlarmFollowupToast('${safeIdJs}')" title="إغلاق التوست" style="background:rgba(255,255,255,0.1);border:none;color:#e2e8f0;width:26px;height:26px;border-radius:8px;cursor:pointer;font-size:15px;font-weight:900;display:grid;place-items:center;flex-shrink:0;">×</button>
                     </div>
-                    <div style="display:flex;gap:6px;margin-top:8px;">
-                        <button type="button" onclick="copyAlarmField('both','${safeNidJs}','${safeRxJs}')" style="flex:1;background:linear-gradient(135deg,#0ea5e9,#0284c7);color:#fff;border:none;border-radius:10px;padding:6px 10px;font-size:11.5px;font-weight:800;cursor:pointer;">📋 نسخ الهوية + الوصفة</button>
+                    <div class="mono-followup-btn-row">
+                        <button type="button" class="mono-followup-btn" style="background:#0284c7;" onclick="copyAlarmField('id','${safeNidJs}','${safeRxJs}')">🆔 الهوية</button>
+                        <button type="button" class="mono-followup-btn" style="background:#0f766e;" ${t.rxCopy ? '' : 'disabled style="opacity:0.4;background:#334155;"'} onclick="copyAlarmField('rx','${safeNidJs}','${safeRxJs}')">💊 الوصفة</button>
+                        <button type="button" class="mono-followup-btn" style="background:linear-gradient(135deg,#6366f1,#4f46e5);" onclick="copyAlarmField('both','${safeNidJs}','${safeRxJs}')">📋 نسخ الاثنين</button>
                     </div>
                 </div>
             `;
@@ -17077,11 +17267,14 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             timestamp: Date.now()
         };
 
-        // 1. بث محلي للتابات الأخرى على نفس الجهاز (0ms)
+        // 1. بث محلي للتابات الأخرى على نفس الجهاز (0ms) عبر BroadcastChannel + localStorage fallback
         try {
             if (localAlarmBroadcast) {
                 localAlarmBroadcast.postMessage(data);
             }
+        } catch (e) {}
+        try {
+            localStorage.setItem('mono_alarm_sync_evt_v1', JSON.stringify(data));
         } catch (e) {}
 
         // 2. التأكد من اتصال القناة السحابية وإرسال الإشارة فوراً
@@ -17095,6 +17288,11 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 });
             } else {
                 _pendingRemoteAlarmPayloads.push(data);
+                setTimeout(() => {
+                    if (_pendingRemoteAlarmPayloads.length) {
+                        initRemoteAlarmBroadcastChannel(true);
+                    }
+                }, 400);
             }
         } catch (e) {
             _pendingRemoteAlarmPayloads.push(data);
@@ -17116,14 +17314,24 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                         patients[index].sensor_reminder = updatedPatient.sensor_reminder;
                         patients[index].retry_count = 0;
 
-                        // إذا كان يرن وتغير وقته أو مُسح -> أوقفه فوراً على هذا الجهاز
+                        // إذا كان يرن وتغير وقته أو مُسح -> أوقفه فوراً على هذا الجهاز + أظهر توست المتابعة
                         if (window.currentlyRingingId && String(window.currentlyRingingId) === String(updatedPatient.id)) {
-                            const now = new Date();
-                            const currentTimeStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-                            if (!updatedPatient.sensor_reminder || updatedPatient.sensor_reminder !== currentTimeStr) {
+                            const accurateUtcMs = Date.now() + (window._saudiTimeOffsetMs || 0);
+                            const saudiNow = new Date(accurateUtcMs + 3 * 3600000);
+                            const currentTimeStr = `${saudiNow.getUTCFullYear()}-${String(saudiNow.getUTCMonth() + 1).padStart(2, '0')}-${String(saudiNow.getUTCDate()).padStart(2, '0')}T${String(saudiNow.getUTCHours()).padStart(2, '0')}:${String(saudiNow.getUTCMinutes()).padStart(2, '0')}`;
+                            const newNorm = updatedPatient.sensor_reminder ? String(updatedPatient.sensor_reminder).trim().replace(' ', 'T').slice(0, 16) : '';
+                            if (!newNorm || newNorm !== currentTimeStr) {
                                 console.log("🔔 Alarm cleared/snoozed remotely via DB change -> stopping alert");
+                                const followStatus = !newNorm ? 'cleared' : 'snoozed';
+                                const activePat = window._activeAlarmPatient || patients[index];
+                                window._activeAlarmPatient = null;
+                                window._lastAlarmActionStatus = null;
                                 stopAlarmSound();
-                                closeModal();
+                                const overlay = document.getElementById('modalOverlay');
+                                if (overlay && overlay.classList.contains('active')) {
+                                    overlay.classList.remove('active');
+                                }
+                                if (activePat) showAlarmFollowupToast(activePat, followStatus);
                             }
                         }
 
@@ -17156,13 +17364,23 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 if ((p.sensor_reminder || null) !== serverRem) {
                     p.sensor_reminder = serverRem;
                     changed = true;
-                    // لو كان يرن على هذا الجهاز وتم مسحه/تأجيله من جهاز آخر -> أوقفه فوراً
+                    // لو كان يرن على هذا الجهاز وتم مسحه/تأجيله من جهاز آخر -> أوقفه فوراً + اعرض توست المتابعة
                     if (window.currentlyRingingId && String(window.currentlyRingingId) === String(p.id)) {
-                        const now = new Date();
-                        const nowStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-                        if (!serverRem || String(serverRem).slice(0, 16) !== nowStr) {
+                        const accurateUtcMs = Date.now() + (window._saudiTimeOffsetMs || 0);
+                        const saudiNow = new Date(accurateUtcMs + 3 * 3600000);
+                        const nowStr = `${saudiNow.getUTCFullYear()}-${String(saudiNow.getUTCMonth() + 1).padStart(2, '0')}-${String(saudiNow.getUTCDate()).padStart(2, '0')}T${String(saudiNow.getUTCHours()).padStart(2, '0')}:${String(saudiNow.getUTCMinutes()).padStart(2, '0')}`;
+                        const serverNorm = serverRem ? String(serverRem).trim().replace(' ', 'T').slice(0, 16) : '';
+                        if (!serverNorm || serverNorm !== nowStr) {
+                            const followStatus = !serverNorm ? 'cleared' : 'snoozed';
+                            const activePat = window._activeAlarmPatient || p;
+                            window._activeAlarmPatient = null;
+                            window._lastAlarmActionStatus = null;
                             stopAlarmSound();
-                            closeModal();
+                            const overlay = document.getElementById('modalOverlay');
+                            if (overlay && overlay.classList.contains('active')) {
+                                overlay.classList.remove('active');
+                            }
+                            if (activePat) showAlarmFollowupToast(activePat, followStatus);
                         }
                     }
                 }
@@ -17322,8 +17540,13 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         // 2. مؤقت احتياطي قياسي في الصفحة
         setInterval(checkAlarmsTick, 1000);
 
-        // 3. مزامنة خفيفة كل 30 ثانية + عند العودة للتبويب لضمان وصول أي منبه مضبوط من جهاز آخر
+        // 3. مزامنة خفيفة كل 30 ثانية + فحص سريع كل 2.5 ثانية أثناء الرنين لضمان إيقاف الصوت على كل الأجهزة حتى لو انقطع البث
         setInterval(syncActiveAlarmsFromDB, 30000);
+        setInterval(() => {
+            if (window.currentlyRingingId) {
+                syncActiveAlarmsFromDB();
+            }
+        }, 2500);
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) {
                 initRemoteAlarmBroadcastChannel(false);
@@ -17360,10 +17583,144 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         document.title = _originalDocTitle;
     }
 
+    let _alarmBubbleTimer = null;
+
+    function removeAlarmMinBubble() {
+        const bubble = document.getElementById('alarmMinBubble');
+        if (bubble) bubble.remove();
+        if (_alarmBubbleTimer) {
+            clearInterval(_alarmBubbleTimer);
+            _alarmBubbleTimer = null;
+        }
+        const stack = document.getElementById('alarmFollowupToastStack');
+        if (stack) stack.style.bottom = '20px';
+    }
+
+    function updateAlarmMinBubble() {
+        const bubble = document.getElementById('alarmMinBubble');
+        if (!bubble || !window.currentlyRingingId) return;
+        const startMs = window._alarmRingingStartedAt || Date.now();
+        const elapsedSec = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+        const mm = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+        const ss = String(elapsedSec % 60).padStart(2, '0');
+        const tEl = bubble.querySelector('.mono-alarm-circle-time');
+        if (tEl) tEl.textContent = `${mm}:${ss}`;
+    }
+
+    function minimizeAlarmModal() {
+        const p = window._activeAlarmPatient;
+        if (!p) return;
+        ensureAlarmFollowupContainer();
+        const overlay = document.getElementById('modalOverlay');
+        if (overlay) overlay.classList.remove('active');
+
+        let bubble = document.getElementById('alarmMinBubble');
+        const safePidJs = String(p.id || '').replace(/'/g, "\\'");
+        const nidEsc = escapeAlarmHtml(p.nationalId || 'منبه');
+        if (!bubble) {
+            bubble = document.createElement('div');
+            bubble.id = 'alarmMinBubble';
+            bubble.setAttribute('dir', 'rtl');
+            document.body.appendChild(bubble);
+        }
+        bubble.style.display = 'flex';
+        bubble.innerHTML = `
+            <button type="button" class="mono-alarm-bubble-mute" title="كتم الصوت في كل الأجهزة" onclick="silenceAlarmEverywhere('${safePidJs}')">🔇</button>
+            <button type="button" class="mono-alarm-circle-btn" title="فتح تنبيه المريض (${nidEsc})" onclick="restoreAlarmModal()">
+                <span class="mono-alarm-circle-icon">🔔</span>
+                <span class="mono-alarm-circle-time">00:00</span>
+            </button>
+        `;
+        updateAlarmMinBubble();
+        if (!_alarmBubbleTimer) {
+            _alarmBubbleTimer = setInterval(updateAlarmMinBubble, 1000);
+        }
+        const stack = document.getElementById('alarmFollowupToastStack');
+        if (stack) stack.style.bottom = '104px';
+    }
+    window.minimizeAlarmModal = minimizeAlarmModal;
+
+    function restoreAlarmModal() {
+        const p = window._activeAlarmPatient;
+        removeAlarmMinBubble();
+        if (!p) return;
+        renderActiveAlarmModal(p);
+    }
+    window.restoreAlarmModal = restoreAlarmModal;
+
+    function renderActiveAlarmModal(patient) {
+        ensureAlarmFollowupContainer();
+        const nid = String(patient.nationalId || '').trim();
+        const rxList = getPatientAlarmRxList(patient);
+        const rxDisplay = rxList.length ? rxList.join(' / ') : 'بدون وصفة';
+        const rxPrimary = rxList[0] || '';
+        const pName = String(patient.patientName || '').trim();
+        const safeNidJs = nid.replace(/'/g, "\\'");
+        const safeRxJs = rxPrimary.replace(/'/g, "\\'");
+        const safePidJs = String(patient.id || '').replace(/'/g, "\\'");
+        const accurateUtcMs = Date.now() + (window._saudiTimeOffsetMs || 0);
+        const saudiTimeStr = new Date(accurateUtcMs + 3 * 3600000).toISOString().slice(11, 16);
+
+        showModal(
+            '<span>🚨 تنبيه موعد المنبه — مباشر</span>',
+            `<div class="mono-alarm-popup-wrap">
+                <div class="mono-alarm-hero">
+                    <div class="mono-alarm-radar-wrap">
+                        <div class="mono-alarm-radar-ring"></div>
+                        <div class="mono-alarm-radar-ring delay"></div>
+                        <div class="mono-alarm-bell">🔔</div>
+                    </div>
+                    ${pName ? `<div style="font-size:15.5px;font-weight:900;color:#ffffff;margin-bottom:5px;">${escapeAlarmHtml(pName)}</div>` : ''}
+                    <div style="display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;">
+                        <span style="display:inline-block;background:linear-gradient(135deg,#dc2626,#b91c1c);color:#fff;font-size:11px;font-weight:800;padding:3px 11px;border-radius:999px;border:1px solid rgba(254,202,202,0.35);">
+                            محاولة (${(patient.retry_count || 0) + 1} من 3)
+                        </span>
+                        <span style="display:inline-block;background:rgba(15,23,42,0.75);color:#7dd3fc;font-size:11px;font-weight:800;padding:3px 10px;border-radius:999px;border:1px solid rgba(56,189,248,0.35);font-family:monospace;">
+                            🇸🇦 ${saudiTimeStr}
+                        </span>
+                    </div>
+                    <button type="button" class="mono-alarm-min-btn" onclick="minimizeAlarmModal()">
+                        <span>—</span>
+                        <span>تصغير لدائرة عائمة</span>
+                    </button>
+                </div>
+                <div class="mono-alarm-info-grid">
+                    <div class="mono-alarm-info-row">
+                        <div>
+                            <div style="font-size:10.5px;font-weight:800;color:#94a3b8;">🆔 رقم الهوية</div>
+                            <div class="mono-alarm-val">${escapeAlarmHtml(nid || '-')}</div>
+                        </div>
+                        <button type="button" class="mono-alarm-copy-mini" onclick="copyAlarmField('id','${safeNidJs}','${safeRxJs}')">نسخ الهوية</button>
+                    </div>
+                    <div class="mono-alarm-info-row">
+                        <div>
+                            <div style="font-size:10.5px;font-weight:800;color:#94a3b8;">💊 رقم الوصفة</div>
+                            <div class="mono-alarm-val">${escapeAlarmHtml(rxDisplay)}</div>
+                        </div>
+                        ${rxPrimary ? `<button type="button" class="mono-alarm-copy-mini" style="background:linear-gradient(135deg,#0d9488,#0f766e);" onclick="copyAlarmField('rx','${safeNidJs}','${safeRxJs}')">نسخ الوصفة</button>` : ''}
+                    </div>
+                </div>
+                <button type="button" class="mono-alarm-copy-both" onclick="copyAlarmField('both','${safeNidJs}','${safeRxJs}')">
+                    📋 نسخ الهوية + الوصفة معاً
+                </button>
+            </div>`,
+            `<div style="display: flex; flex-direction: column; gap: 8px; width: 100%; grid-column: 1 / -1;">
+                <button class="btn-primary" onclick="clearReminder('${safePidJs}')" style="background: linear-gradient(135deg,#059669,#10b981); border:none; height: 48px; font-weight:900; border-radius:14px; font-size:13.5px; box-shadow:0 8px 22px rgba(16,185,129,0.32);">✅ تم الصرف — إيقاف ومسح في كل الأجهزة</button>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                    <button class="btn-secondary" onclick="snoozeReminder('${safePidJs}', 10)" style="background:rgba(99,102,241,0.16); border:1px solid rgba(129,140,248,0.45); color:#c7d2fe; height: 43px; font-weight:800; border-radius:12px;">💤 تأجيل 10 دقائق</button>
+                    <button class="btn-secondary" onclick="silenceAlarmEverywhere('${safePidJs}')" style="background:rgba(245,158,11,0.16); border:1px solid rgba(251,191,36,0.5); height: 43px; color:#fde68a; font-weight: 800; border-radius:12px;">🔇 صامت بكل الأجهزة</button>
+                </div>
+            </div>`,
+            'mono-alarm-modal-art'
+        );
+    }
+
     function playSensorAlert(patient) {
         window.currentlyRingingId = patient.id;
         window._activeAlarmPatient = patient;
+        window._alarmRingingStartedAt = Date.now();
         window._lastAlarmActionStatus = null;
+        removeAlarmMinBubble();
         displayPatients();
         startTitleFlash(patient);
 
@@ -17375,62 +17732,20 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         // إطلاق إشعار ويندوز والخلفية فوراً عبر Service Worker
         triggerSystemBackgroundNotification(patient);
 
-        const nid = String(patient.nationalId || '').trim();
-        const rxList = getPatientAlarmRxList(patient);
-        const rxDisplay = rxList.length ? rxList.join(' / ') : 'بدون وصفة';
-        const rxPrimary = rxList[0] || '';
-        const pName = String(patient.patientName || '').trim();
-        const safeNidJs = nid.replace(/'/g, "\\'");
-        const safeRxJs = rxPrimary.replace(/'/g, "\\'");
-        const safePidJs = String(patient.id || '').replace(/'/g, "\\'");
-
-        showModal(
-            '<span style="color: #dc2626; font-weight: 900;">🚨 تنبيه موعد المنبه</span>',
-            `<div class="mono-alarm-popup-wrap">
-                <div class="mono-alarm-hero">
-                    <div class="mono-alarm-bell">🔔</div>
-                    ${pName ? `<div style="font-size:15px;font-weight:900;color:#0f172a;margin-bottom:4px;">${escapeAlarmHtml(pName)}</div>` : ''}
-                    <span style="display:inline-block;background:#dc2626;color:#fff;font-size:11.5px;font-weight:800;padding:3px 12px;border-radius:999px;">
-                        محاولة رقم (${(patient.retry_count || 0) + 1} من 3)
-                    </span>
-                </div>
-                <div class="mono-alarm-info-grid">
-                    <div class="mono-alarm-info-row">
-                        <div>
-                            <div style="font-size:11px;font-weight:800;color:#64748b;">🆔 رقم الهوية</div>
-                            <div class="mono-alarm-val">${escapeAlarmHtml(nid || '-')}</div>
-                        </div>
-                        <button type="button" class="mono-alarm-copy-mini" onclick="copyAlarmField('id','${safeNidJs}','${safeRxJs}')">نسخ الهوية</button>
-                    </div>
-                    <div class="mono-alarm-info-row">
-                        <div>
-                            <div style="font-size:11px;font-weight:800;color:#64748b;">💊 رقم الوصفة</div>
-                            <div class="mono-alarm-val">${escapeAlarmHtml(rxDisplay)}</div>
-                        </div>
-                        ${rxPrimary ? `<button type="button" class="mono-alarm-copy-mini" style="background:#0f766e;" onclick="copyAlarmField('rx','${safeNidJs}','${safeRxJs}')">نسخ الوصفة</button>` : ''}
-                    </div>
-                </div>
-                <button type="button" class="mono-alarm-copy-both" onclick="copyAlarmField('both','${safeNidJs}','${safeRxJs}')">
-                    📋 نسخ الهوية + الوصفة معاً
-                </button>
-            </div>`,
-            `<div style="display: flex; flex-direction: column; gap: 8px; width: 100%; grid-column: 1 / -1;">
-                <button class="btn-primary" onclick="clearReminder('${safePidJs}')" style="background: linear-gradient(135deg,#059669,#10b981); border:none; height: 48px; font-weight:900; border-radius:14px;">✅ تم الصرف — إيقاف ومسح في كل الأجهزة</button>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-                    <button class="btn-secondary" onclick="snoozeReminder('${safePidJs}', 10)" style="height: 44px; font-weight:800; border-radius:12px;">💤 تأجيل 10 دقائق</button>
-                    <button class="btn-secondary" onclick="silenceAlarmEverywhere('${safePidJs}')" style="background: #fef3c7; border:1px solid #fcd34d; height: 44px; color: #92400e; font-weight: 800; border-radius:12px;">🔇 صامت بكل الأجهزة</button>
-                </div>
-            </div>`
-        );
+        renderActiveAlarmModal(patient);
     }
 
     function stopAlarmSound() {
-        alertAudio.pause();
-        alertAudio.currentTime = 0;
+        try {
+            alertAudio.pause();
+            alertAudio.currentTime = 0;
+        } catch (e) {}
         stopFallbackSiren();
         stopTitleFlash();
+        removeAlarmMinBubble();
         window.currentlyRingingId = null;
         window.alarmStartTime = null;
+        window._alarmRingingStartedAt = null;
         displayPatients();
     }
 
@@ -17872,10 +18187,13 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
     async function deleteReminderFromModal(patientId) {
         if (!confirm('هل أنت متأكد من حذف هذا المنبه؟')) return;
-        if (window.currentlyRingingId === patientId) {
+        const p = patients.find(pat => String(pat.id) === String(patientId)) || window._activeAlarmPatient;
+        const wasRingingOrActive = String(window.currentlyRingingId) === String(patientId) || !!(p && p.sensor_reminder);
+        window._lastAlarmActionStatus = 'cleared';
+        broadcastAlarmAction(patientId, 'delete', null);
+        if (String(window.currentlyRingingId) === String(patientId)) {
             stopAlarmSound();
         }
-        broadcastAlarmAction(patientId, 'delete', null);
         try {
             const { error } = await supabaseClient
                 .from('patients')
@@ -17884,13 +18202,13 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
             if (error) throw error;
 
-            const p = patients.find(pat => String(pat.id) === String(patientId));
             if (p) {
                 p.sensor_reminder = null;
                 p.retry_count = 0;
             }
 
             closeModal();
+            if (wasRingingOrActive && p) showAlarmFollowupToast(p, 'cleared');
             displayPatients();
             showToast('🗑️ تم حذف المنبه بنجاح');
         } catch (err) {
@@ -18146,11 +18464,14 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     }
     async function deleteReminder(patientId) {
         if (!confirm('هل أنت متأكد من إيقاف وحذف هذا المنبه؟')) return;
+        const p = patients.find(pat => String(pat.id) === String(patientId)) || window._activeAlarmPatient;
+        const wasRingingOrActive = String(window.currentlyRingingId) === String(patientId) || !!(p && p.sensor_reminder);
+        window._lastAlarmActionStatus = 'cleared';
+        broadcastAlarmAction(patientId, 'delete', null);
 
-        if (window.currentlyRingingId === patientId) {
+        if (String(window.currentlyRingingId) === String(patientId)) {
             stopAlarmSound();
         }
-        broadcastAlarmAction(patientId, 'delete', null);
 
         try {
             await supabaseClient
@@ -18158,12 +18479,12 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 .update({ sensor_reminder: null })
                 .eq('id', patientId);
 
-            const p = patients.find(pat => String(pat.id) === String(patientId));
             if (p) {
                 p.sensor_reminder = null;
                 p.retry_count = 0;
             }
 
+            if (wasRingingOrActive && p) showAlarmFollowupToast(p, 'cleared');
             displayPatients();
             showToast('🔕 تم إيقاف المنبه وإزالته بنجاح');
         } catch (err) {
