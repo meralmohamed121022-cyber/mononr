@@ -11568,22 +11568,43 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     }
     async function confirmRemoveFromQueue(patientId) {
         const pId = String(patientId);
-        const patient = dispensingQueue.find(p => String(p.id) === pId);
-        const name = patient ? (patient.patientName || patient.nationalId) : 'this patient';
+        const patient = dispensingQueue.find(p => String(p.id) === pId) || patients.find(p => String(p.id) === pId);
+        const rawName = patient ? (patient.patientName || patient.nationalId) : 'this patient';
+        const name = String(rawName)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+        const isMixed = Boolean(patient && patient.cardColor === 'purple');
+
+        // دالة تنفيذ المسح من الطابور (مشتركة بين العادي والميكس)
+        const performQueueRemoval = async () => {
+            // تسجيل في سجل المحذوفين
+            if (patient) recordQueueHistoryItem(patient, 'removed');
+
+            // 1. تحديث محلي سريع (Optimistic UI)
+            dispensingQueue = dispensingQueue.filter(p => String(p.id) !== pId);
+            renderDispensingQueue(document.getElementById('queueFilterInput')?.value || '');
+
+            try {
+                // 2. التحديث في سوبابيز
+                const { error } = await supabaseClient
+                    .from('patients')
+                    .update({ in_queue: false })
+                    .eq('id', pId);
+
+                if (error) throw error;
+                showToast('Removed successfully 🗑️');
+                updateStats();
+            } catch (err) {
+                console.error("Failed to remove", err);
+                loadPatientsFromSupabase(); // تراجع لو فشل
+            }
+        };
 
         // محتوى مرسوم بـ CSS للرسالة
-        const deleteArtHtml = `
-        <div style="text-align: center; padding: 10px;">
-            <div class="trash-icon-anim">
-                <div class="trash-lid"></div>
-                <div class="trash-container"></div>
-                <div class="trash-lines"></div>
-            </div>
-            
-            <h3 style="color: #d63031; margin: 15px 0 5px 0; font-size: 18px;">Remove from Queue?</h3>
-            <p style="color: #636e72; font-size: 14px;">Are you sure you want to remove <br><b>${name}</b>?</p>
-        </div>
-        
+        const deleteArtStyle = `
         <style>
             .trash-icon-anim {
                 width: 50px;
@@ -11632,33 +11653,154 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 0% { transform: rotate(-5deg); }
                 100% { transform: rotate(5deg); }
             }
-        </style>
-    `;
+            .mix-deliver-box {
+                margin-top: 14px;
+                padding: 12px;
+                border-radius: 14px;
+                background: #faf5ff;
+                border: 1.5px solid #d8b4fe;
+                text-align: right;
+                direction: rtl;
+            }
+            .mix-deliver-title {
+                font-size: 13px;
+                font-weight: 800;
+                color: #6b21a8;
+                margin-bottom: 10px;
+                display: flex;
+                align-items: center;
+                gap: 6px;
+            }
+            .mix-deliver-item {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                padding: 10px 12px;
+                border-radius: 10px;
+                border: 1.5px solid #cbd5e1;
+                background: #ffffff;
+                cursor: pointer;
+                font-size: 13.5px;
+                font-weight: 800;
+                color: #1e293b;
+                transition: all 0.16s ease;
+                user-select: none;
+            }
+            .mix-deliver-item + .mix-deliver-item {
+                margin-top: 8px;
+            }
+            .mix-deliver-item input[type="checkbox"] {
+                width: 19px;
+                height: 19px;
+                cursor: pointer;
+                accent-color: #16a34a;
+                flex-shrink: 0;
+            }
+            .mix-deliver-item.checked {
+                background: #dcfce7;
+                border-color: #22c55e;
+                color: #14532d;
+            }
+        </style>`;
+
+        if (isMixed) {
+            const mixContentHtml = `
+            <div style="text-align: center; padding: 8px 6px 4px;">
+                <div class="trash-icon-anim">
+                    <div class="trash-lid"></div>
+                    <div class="trash-container"></div>
+                    <div class="trash-lines"></div>
+                </div>
+                <h3 style="color: #d63031; margin: 12px 0 4px 0; font-size: 18px;">Remove from Queue?</h3>
+                <p style="color: #636e72; font-size: 14px; margin: 0;">Are you sure you want to remove<br><b>${name}</b>?</p>
+
+                <div class="mix-deliver-box">
+                    <div class="mix-deliver-title">
+                        <span>💜</span>
+                        <span>تأكد من تسليم الأدوية (Mix) قبل المسح:</span>
+                    </div>
+                    <label class="mix-deliver-item" id="mixDeliverRegularLabel">
+                        <input type="checkbox" id="mixDeliverRegularCheck">
+                        <span>📦 تم تسليم الأدوية العادية</span>
+                    </label>
+                    <label class="mix-deliver-item" id="mixDeliverFridgeLabel">
+                        <input type="checkbox" id="mixDeliverFridgeCheck">
+                        <span>❄️ تم تسليم أدوية الثلاجة</span>
+                    </label>
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px;">
+                    <button type="button" class="btn-secondary" onclick="closeModal();" style="margin:0; padding: 12px;">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 5px;">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                        Cancel
+                    </button>
+                    <button type="button" id="mixRemoveConfirmBtn" class="btn-primary" disabled
+                            style="margin:0; padding: 12px; background: var(--danger); opacity: 0.45; cursor: not-allowed; transition: opacity 0.16s ease;">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 5px;">
+                            <polyline points="20 6 9 17 4 12"></polyline>
+                        </svg>
+                        Confirm
+                    </button>
+                </div>
+            </div>
+            ${deleteArtStyle}
+            `;
+
+            showModal(
+                '<span style="color: var(--warning);">⚠️ CONFIRM ACTION</span>',
+                mixContentHtml
+            );
+
+            const regCheck = document.getElementById('mixDeliverRegularCheck');
+            const fridgeCheck = document.getElementById('mixDeliverFridgeCheck');
+            const regLabel = document.getElementById('mixDeliverRegularLabel');
+            const fridgeLabel = document.getElementById('mixDeliverFridgeLabel');
+            const confirmBtn = document.getElementById('mixRemoveConfirmBtn');
+
+            const syncMixConfirmState = () => {
+                const regOk = Boolean(regCheck && regCheck.checked);
+                const fridgeOk = Boolean(fridgeCheck && fridgeCheck.checked);
+                if (regLabel) regLabel.classList.toggle('checked', regOk);
+                if (fridgeLabel) fridgeLabel.classList.toggle('checked', fridgeOk);
+                if (confirmBtn) {
+                    const ready = regOk && fridgeOk;
+                    confirmBtn.disabled = !ready;
+                    confirmBtn.style.opacity = ready ? '1' : '0.45';
+                    confirmBtn.style.cursor = ready ? 'pointer' : 'not-allowed';
+                }
+            };
+
+            if (regCheck) regCheck.addEventListener('change', syncMixConfirmState);
+            if (fridgeCheck) fridgeCheck.addEventListener('change', syncMixConfirmState);
+            if (confirmBtn) {
+                confirmBtn.addEventListener('click', async () => {
+                    if (!regCheck?.checked || !fridgeCheck?.checked) return;
+                    closeModal();
+                    await performQueueRemoval();
+                });
+            }
+            return;
+        }
+
+        const deleteArtHtml = `
+        <div style="text-align: center; padding: 10px;">
+            <div class="trash-icon-anim">
+                <div class="trash-lid"></div>
+                <div class="trash-container"></div>
+                <div class="trash-lines"></div>
+            </div>
+            
+            <h3 style="color: #d63031; margin: 15px 0 5px 0; font-size: 18px;">Remove from Queue?</h3>
+            <p style="color: #636e72; font-size: 14px;">Are you sure you want to remove <br><b>${name}</b>?</p>
+        </div>
+        ${deleteArtStyle}
+        `;
 
         // استدعاء المودال بتصميمك
-        confirmAction(deleteArtHtml, async () => {
-            // تسجيل في سجل المحذوفين
-            if (patient) recordQueueHistoryItem(patient, 'removed');
-
-            // 1. تحديث محلي سريع (Optimistic UI)
-            dispensingQueue = dispensingQueue.filter(p => String(p.id) !== pId);
-            renderDispensingQueue(document.getElementById('queueFilterInput')?.value || '');
-
-            try {
-                // 2. التحديث في سوبابيز
-                const { error } = await supabaseClient
-                    .from('patients')
-                    .update({ in_queue: false })
-                    .eq('id', pId);
-
-                if (error) throw error;
-                showToast('Removed successfully 🗑️');
-                updateStats();
-            } catch (err) {
-                console.error("Failed to remove", err);
-                loadPatientsFromSupabase(); // تراجع لو فشل
-            }
-        });
+        confirmAction(deleteArtHtml, performQueueRemoval);
     }
     // 6. تنفيذ الحذف (تحديث السيرفر)
     async function executeRemoval(patientId) {
