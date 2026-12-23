@@ -16075,14 +16075,14 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         try {
             const { data: latestQueue, error: fetchErr } = await supabaseClient
                 .from('patients')
-                .select('queueNumber')
+                .select('queue_number')
                 .eq('pharmacy_id', currentUser.id)
-                .eq('inQueue', true)
-                .order('queueNumber', { ascending: false })
+                .eq('in_queue', true)
+                .order('queue_number', { ascending: false })
                 .limit(1);
 
             if (!fetchErr && latestQueue && latestQueue.length > 0) {
-                nextNumber = (parseInt(latestQueue[0].queueNumber) || 0) + 1;
+                nextNumber = (parseInt(latestQueue[0].queue_number) || 0) + 1;
             } else if (dispensingQueue.length > 0) {
                 nextNumber = Math.max(...dispensingQueue.map(p => parseInt(p.queueNumber) || 0)) + 1;
             }
@@ -16093,6 +16093,12 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 : 1;
         }
 
+        // التحقق هل نفس السجل موجود بالفعل في الطابور حالياً؟
+        // لو موجود بالفعل (مثلاً مريض له وصفتين وأخذ #17 ثم نضيفه تاني ليأخذ #18)،
+        // لازم ننشئ صف مستقل بـ ID جديد في الداتابيز والطابور حتى لا يؤثر مسح أحدهما على الآخر.
+        const isAlreadyInQueue = Boolean(pId && dispensingQueue.some(q => String(q.id) === String(pId)));
+        const shouldInsertNewRow = !pId || isAlreadyInQueue;
+
         try {
             // 2. تجهيز البيانات الأساسية مع إضافة اللون المختار (لضمان حفظه في Supabase)
             const dataToSave = {
@@ -16100,20 +16106,31 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 inQueue: true,
                 queueNumber: nextNumber, // الرقم اللي هيتسيف
                 patientName: patientName,
-                cardColor: assignedColor || 'none', // 🔥 حفظ اللون (تلاجة أو عادي)
+                cardColor: assignedColor || 'none', // 🔥 حفظ اللون (تلاجة أو ميكس أو عادي)
                 drugs_list: patient.drugs_list || []
             };
-
-            // 3. الحفظ في السيرفر
-            // إذا كان pId موجوداً، نحدث السجل بدلاً من إنشاء جديد
-            if (pId) {
-                editingPatientId = pId;
-                window.isContinuingAdding = false;
-            } else {
-                editingPatientId = null;
+            if (shouldInsertNewRow) {
+                delete dataToSave.id;
+                delete dataToSave.realDbId;
             }
 
-            const savedId = await savePatientToSupabase(dataToSave);
+            // 3. الحفظ في السيرفر
+            const prevEditingId = editingPatientId;
+            const prevContinuingAdding = window.isContinuingAdding;
+            let savedId;
+            try {
+                if (shouldInsertNewRow) {
+                    editingPatientId = null;
+                    window.isContinuingAdding = true;
+                } else {
+                    editingPatientId = pId;
+                    window.isContinuingAdding = false;
+                }
+                savedId = await savePatientToSupabase(dataToSave);
+            } finally {
+                editingPatientId = prevEditingId;
+                window.isContinuingAdding = prevContinuingAdding;
+            }
 
             // 4. تجهيز الكائن النهائي للواجهة المحلية
             const finalPatientEntry = {
@@ -16124,7 +16141,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             };
 
             // 5. تحديث المصفوفات المحلية
-            if (pId) {
+            if (!shouldInsertNewRow) {
                 const qIndex = dispensingQueue.findIndex(q => String(q.id) === String(pId));
                 if (qIndex !== -1) dispensingQueue[qIndex] = finalPatientEntry;
                 else dispensingQueue.push(finalPatientEntry);
@@ -16132,7 +16149,10 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 const pIndex = patients.findIndex(p => String(p.id) === String(pId));
                 if (pIndex !== -1) patients[pIndex] = finalPatientEntry;
             } else {
-                dispensingQueue.push(finalPatientEntry);
+                const existingIdx = dispensingQueue.findIndex(q => String(q.id) === String(savedId));
+                if (existingIdx !== -1) dispensingQueue[existingIdx] = finalPatientEntry;
+                else dispensingQueue.push(finalPatientEntry);
+
                 if (!patients.find(p => String(p.id) === String(savedId))) {
                     patients.unshift(finalPatientEntry);
                 }
