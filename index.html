@@ -3056,6 +3056,219 @@
         }
 
         /* ============================================ */
+        /* DISPENSE MED TYPE CONFIRMATION - CSS ART     */
+        /* ============================================ */
+        .med-type-confirm-box {
+            max-width: 430px;
+            padding: 26px 24px 22px;
+            border-radius: 24px;
+            animation: medTypeModalIn 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+            direction: rtl;
+        }
+
+        @keyframes medTypeModalIn {
+            from { opacity: 0; transform: scale(0.88) translateY(12px); }
+            to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+
+        .med-type-emblem {
+            position: relative;
+            width: 84px;
+            height: 84px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 14px;
+        }
+
+        .med-type-ring {
+            position: absolute;
+            border-radius: 50%;
+            border: 2px solid rgba(37, 99, 235, 0.22);
+            animation: medTypeRingPulse 1.9s ease-out infinite;
+        }
+
+        .med-type-ring.r1 { inset: 4px; }
+        .med-type-ring.r2 { inset: -4px; animation-delay: 0.45s; border-color: rgba(124, 58, 237, 0.16); }
+
+        @keyframes medTypeRingPulse {
+            0% { transform: scale(0.88); opacity: 0.9; }
+            100% { transform: scale(1.22); opacity: 0; }
+        }
+
+        .med-type-icon-card {
+            width: 56px;
+            height: 56px;
+            border-radius: 18px;
+            background: linear-gradient(145deg, #eff6ff, #f3e8ff);
+            border: 1.5px solid #bfdbfe;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 10px 24px rgba(37, 99, 235, 0.18);
+            position: relative;
+            z-index: 1;
+            animation: medTypeFloat 2.4s ease-in-out infinite;
+        }
+
+        @keyframes medTypeFloat {
+            0%, 100% { transform: translateY(0) rotate(0deg); }
+            50% { transform: translateY(-3px) rotate(-3deg); }
+        }
+
+        .css-art-paper {
+            width: 26px;
+            height: 32px;
+            background: #ffffff;
+            border: 2px solid #2563eb;
+            border-radius: 5px;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: 4px;
+            padding: 5px 4px 4px;
+            box-sizing: border-box;
+        }
+
+        .css-art-paper::before {
+            content: '';
+            position: absolute;
+            top: -2px;
+            left: -2px;
+            width: 8px;
+            height: 8px;
+            background: #dbeafe;
+            border-right: 2px solid #2563eb;
+            border-bottom: 2px solid #2563eb;
+            border-radius: 0 0 4px 0;
+        }
+
+        .css-art-paper span {
+            display: block;
+            height: 2.5px;
+            border-radius: 2px;
+            background: #93c5fd;
+        }
+
+        .css-art-paper span:nth-child(1) { width: 55%; background: #2563eb; }
+        .css-art-paper span:nth-child(2) { width: 100%; background: #22c55e; }
+        .css-art-paper span:nth-child(3) { width: 80%; background: #9333ea; }
+
+        .med-type-patient-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            color: #334155;
+            padding: 5px 12px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+            margin: 10px auto 16px;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .med-type-choices {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin-top: 4px;
+        }
+
+        .med-type-choice-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 14px 8px;
+            border-radius: 16px;
+            border: 2px solid transparent;
+            cursor: pointer;
+            font-family: inherit;
+            transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+        }
+
+        .med-type-choice-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 18px rgba(15, 23, 42, 0.1);
+        }
+
+        .med-type-choice-btn:active {
+            transform: scale(0.97);
+        }
+
+        .med-type-choice-btn .choice-emoji {
+            font-size: 24px;
+            line-height: 1;
+        }
+
+        .med-type-choice-btn .choice-title {
+            font-size: 13px;
+            font-weight: 800;
+            line-height: 1.25;
+        }
+
+        .med-type-choice-btn .choice-sub {
+            font-size: 10px;
+            font-weight: 700;
+            opacity: 0.78;
+        }
+
+        .med-type-choice-btn.regular {
+            background: #f8fafc;
+            border-color: #cbd5e1;
+            color: #1e293b;
+        }
+        .med-type-choice-btn.regular:hover {
+            background: #e2e8f0;
+            border-color: #94a3b8;
+        }
+
+        .med-type-choice-btn.fridge {
+            background: #E8F5E9;
+            border-color: #81C784;
+            color: #2E7D32;
+        }
+        .med-type-choice-btn.fridge:hover {
+            background: #c8e6c9;
+            border-color: #4caf50;
+        }
+
+        .med-type-choice-btn.mix {
+            background: #F3E5F5;
+            border-color: #ce93d8;
+            color: #6A1B9A;
+        }
+        .med-type-choice-btn.mix:hover {
+            background: #e1bee7;
+            border-color: #ab47bc;
+        }
+
+        .med-type-cancel-btn {
+            width: 100%;
+            margin-top: 14px;
+            padding: 11px;
+            border-radius: 12px;
+            border: none;
+            background: #f1f5f9;
+            color: #475569;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background 0.15s ease;
+        }
+        .med-type-cancel-btn:hover {
+            background: #e2e8f0;
+            color: #1e293b;
+        }
+
+        /* ============================================ */
         /* FILES LIST */
         /* ============================================ */
         .files-list-container {
@@ -5216,6 +5429,46 @@
                 <button class="btn-confirm no" onclick="closeDeleteModal()">Cancel</button>
                 <button class="btn-confirm yes" onclick="confirmDelete()">Delete File</button>
             </div>
+        </div>
+    </div>
+
+    <div id="dispenseTypeConfirmModal" class="custom-confirm-overlay" style="display:none; z-index: 11500;">
+        <div class="confirm-box med-type-confirm-box" role="dialog" aria-modal="true" aria-labelledby="medTypeConfirmTitle">
+            <div class="med-type-emblem">
+                <span class="med-type-ring r1"></span>
+                <span class="med-type-ring r2"></span>
+                <div class="med-type-icon-card">
+                    <div class="css-art-paper">
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                    </div>
+                </div>
+            </div>
+            <h3 id="medTypeConfirmTitle" class="confirm-title" style="font-size: 19px; color: #0f172a; margin-bottom: 8px;">تأكيد نوع الأدوية</h3>
+            <p class="confirm-text" style="font-size: 13.5px; color: #475569; line-height: 1.6; margin: 0;">
+                لم تقم بتحديد <b>ثلاجة</b> أو <b>Mix</b> قبل الإضافة.<br>
+                الورقة اللي هتطبع دي أدوية إيه بالظبط؟
+            </p>
+            <div id="medTypePatientInfo" class="med-type-patient-pill" style="display:none;"></div>
+            <div class="med-type-choices">
+                <button type="button" class="med-type-choice-btn regular" data-med-choice="none">
+                    <span class="choice-emoji">📦</span>
+                    <span class="choice-title">أدوية عادية</span>
+                    <span class="choice-sub">Regular</span>
+                </button>
+                <button type="button" class="med-type-choice-btn fridge" data-med-choice="blue">
+                    <span class="choice-emoji">❄️</span>
+                    <span class="choice-title">أدوية ثلاجة</span>
+                    <span class="choice-sub">Fridge</span>
+                </button>
+                <button type="button" class="med-type-choice-btn mix" data-med-choice="purple">
+                    <span class="choice-emoji">💜</span>
+                    <span class="choice-title">أدوية Mix</span>
+                    <span class="choice-sub">عادي + ثلاجة</span>
+                </button>
+            </div>
+            <button type="button" class="med-type-cancel-btn" data-med-choice="cancel">إلغاء</button>
         </div>
     </div>
 </body>
@@ -10427,6 +10680,58 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             showToast('❌ Failed to save phone');
         }
     }
+    function askDispenseTypeConfirm(patientName, nationalId) {
+        return new Promise((resolve) => {
+            const modal = document.getElementById('dispenseTypeConfirmModal');
+            if (!modal) {
+                resolve('none');
+                return;
+            }
+
+            const infoEl = document.getElementById('medTypePatientInfo');
+            if (infoEl) {
+                const labelParts = [];
+                if (patientName) labelParts.push(patientName);
+                if (nationalId) labelParts.push(nationalId);
+                if (labelParts.length > 0) {
+                    infoEl.textContent = labelParts.join(' • ');
+                    infoEl.style.display = 'inline-flex';
+                } else {
+                    infoEl.textContent = '';
+                    infoEl.style.display = 'none';
+                }
+            }
+
+            const choiceBtns = modal.querySelectorAll('[data-med-choice]');
+            const cleanup = (result) => {
+                modal.style.display = 'none';
+                document.removeEventListener('keydown', onKeyDown);
+                modal.removeEventListener('click', onOverlayClick);
+                choiceBtns.forEach(b => b.removeEventListener('click', onBtnClick));
+                resolve(result);
+            };
+
+            const onBtnClick = (e) => {
+                const val = e.currentTarget.getAttribute('data-med-choice');
+                if (val === 'cancel') cleanup(null);
+                else cleanup(val);
+            };
+
+            const onOverlayClick = (e) => {
+                if (e.target === modal) cleanup(null);
+            };
+
+            const onKeyDown = (e) => {
+                if (e.key === 'Escape') cleanup(null);
+            };
+
+            choiceBtns.forEach(b => b.addEventListener('click', onBtnClick));
+            modal.addEventListener('click', onOverlayClick);
+            document.addEventListener('keydown', onKeyDown);
+            modal.style.display = 'flex';
+        });
+    }
+
     async function addToQueue(patientId, ev) {
         const pId = String(patientId);
         // تحديد الزرار بأمان ليعمل في فايرفوكس وكروم وجميع المتصفحات
@@ -10442,25 +10747,16 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
         if (!btn) return;
 
-        // 1. حفظ شكل الزرار الأصلي وتفعيل حالة الـ Waiting
-        const originalBtnHtml = btn.innerHTML;
-        btn.disabled = true;
-        btn.innerHTML = '<span class="loading" style="width:12px; height:12px; border-width:2px; vertical-align:middle;"></span> WAITING...';
-
         // تحديد اللون بناءً على الثلاجة أو الميكس
-        const assignedColor = (mixCheck && mixCheck.checked) ? 'purple' : ((fridgeCheck && fridgeCheck.checked) ? 'blue' : 'none');
+        let assignedColor = (mixCheck && mixCheck.checked) ? 'purple' : ((fridgeCheck && fridgeCheck.checked) ? 'blue' : 'none');
         const patient = patients.find(p => String(p.id) === pId);
 
         if (!patient) {
-            btn.disabled = false;
-            btn.innerHTML = originalBtnHtml;
             showToast('⚠️ Patient not found');
             return;
         }
 
         if (isBlockedNationalId(patient.nationalId) && !window.isDispenseBlockedBypassed) {
-            btn.disabled = false;
-            btn.innerHTML = originalBtnHtml;
             confirmAction(
                 `<div style="text-align: center;" dir="auto">
                     <div style="font-size: 38px; margin-bottom: 10px;">🚫</div>
@@ -10471,7 +10767,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 </div>`,
                 async function () {
                     window.isDispenseBlockedBypassed = true;
-                    await addToQueue(patientId);
+                    await addToQueue(patientId, ev);
                     window.isDispenseBlockedBypassed = false;
                 },
                 function () {
@@ -10481,10 +10777,26 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             return;
         }
 
+        const finalNamePreview = (newName !== '') ? newName : (patient.patientName || '');
+
+        // لو لا Fridge ولا Mix متعلمين، نسأل الصيدلي لتأكيد نوع الأدوية في الورقة
+        if (assignedColor === 'none') {
+            const chosenColor = await askDispenseTypeConfirm(finalNamePreview, patient.nationalId);
+            if (chosenColor === null) return;
+            assignedColor = chosenColor;
+            if (fridgeCheck) fridgeCheck.checked = (chosenColor === 'blue');
+            if (mixCheck) mixCheck.checked = (chosenColor === 'purple');
+        }
+
+        // 1. حفظ شكل الزرار الأصلي وتفعيل حالة الـ Waiting
+        const originalBtnHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="loading" style="width:12px; height:12px; border-width:2px; vertical-align:middle;"></span> WAITING...';
+
         try {
             let assignedNumber;
 
-            const finalName = (newName !== '') ? newName : (patient.patientName || '');
+            const finalName = finalNamePreview;
             const finalPhone = normalizedPhone || (patient.phoneNumber || '');
             if (normalizedPhone && normalizedPhone !== (patient.phoneNumber || '')) {
                 patient.phoneNumber = normalizedPhone;
