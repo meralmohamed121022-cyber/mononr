@@ -12537,8 +12537,36 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgWidth.toFixed(1)} ${totalHeight}" width="${svgWidth.toFixed(1)}" height="${totalHeight}" style="display:block; margin:0 auto; max-width:100%;">${rects}${textElement}</svg>`;
     }
 
+    function resolveLabelMedType(d) {
+        if (!d) return 'regular';
+        if (d.isMixed === true) return 'mix';
+        if (d.isMixed === undefined && d.cardColor === 'purple') return 'mix';
+        if (d.isFridge === true) return 'fridge';
+        if (d.cardColor === 'blue') return 'fridge';
+        return 'regular';
+    }
+
+    function getLabelEdgeSvg(medType, topCss) {
+        if (medType !== 'mix') return '';
+        const pos = topCss || 'top: 53%;';
+        return `
+            <svg viewBox="0 0 18 36" width="18" height="36" style="position: absolute; ${pos} left: 0; transform: translateY(-50%); z-index: 5; pointer-events: none;"><path d="M0,0 A18,18 0 0,1 0,36 Z" fill="#000"/></svg>
+            <svg viewBox="0 0 18 36" width="18" height="36" style="position: absolute; ${pos} right: 0; transform: translateY(-50%); z-index: 5; pointer-events: none;"><path d="M18,0 A18,18 0 0,0 18,36 Z" fill="#000"/></svg>
+        `;
+    }
+
+    function getLabelTypeBadgeHtml(medType, compact) {
+        if (medType !== 'mix') return '';
+        return `
+            <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;">
+                <span style="font-size: ${compact ? '28px' : '30px'}; color: #000; line-height: 1;">★</span>
+                <span style="font-size: ${compact ? '7px' : '7.5px'}; font-weight: 900; letter-spacing: 0.8px; color: #000;">MIX</span>
+            </div>`;
+    }
+
     function generateSingleThermalLabelBody(d) {
         if (!d) return '';
+        const medType = resolveLabelMedType(d);
         const queueNum = (d.queueNumber !== undefined && d.queueNumber !== null && d.queueNumber !== '') ? d.queueNumber : (d.queueNum || '---');
         const patientName = d.patientName || 'بدون اسم';
         const nationalId = String(d.nationalId || '').trim();
@@ -12565,10 +12593,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
         return `
         <div class="label-body" style="position: relative; overflow: hidden;">
-            ${d.isMixed ? `
-                <svg viewBox="0 0 18 36" width="18" height="36" style="position: absolute; top: 53%; left: 0; transform: translateY(-50%); z-index: 5; pointer-events: none;"><path d="M0,0 A18,18 0 0,1 0,36 Z" fill="#000"/></svg>
-                <svg viewBox="0 0 18 36" width="18" height="36" style="position: absolute; top: 53%; right: 0; transform: translateY(-50%); z-index: 5; pointer-events: none;"><path d="M18,0 A18,18 0 0,0 18,36 Z" fill="#000"/></svg>
-            ` : ''}
+            ${getLabelEdgeSvg(medType, 'top: 53%;')}
             ${d.showDeliveryWatermark ? `
             <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0; overflow: hidden;">
                 <span style="font-size: 42px; font-weight: 900; color: rgba(0, 0, 0, 0.13); transform: rotate(-22deg); letter-spacing: 2px; user-select: none;">توصيل</span>
@@ -12602,13 +12627,9 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 ` : ''}
             </div>
 
-            <!-- Middle Row: Big Bold Queue Number Centered + Star Mark Right Beside It -->
+            <!-- Middle Row: Big Bold Queue Number Centered + Type Mark Right Beside It -->
             <div style="position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 18px; padding: 2px 6px; margin: 3px 0;">
-                ${d.isMixed ? `
-                <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;">
-                    <span style="font-size: 30px; color: #000; line-height: 1;">★</span>
-                    <span style="font-size: 7.5px; font-weight: 900; letter-spacing: 0.8px; color: #000;">MIX</span>
-                </div>` : ''}
+                ${getLabelTypeBadgeHtml(medType, false)}
                 <div style="text-align: center;">
                     <div style="font-size: 56px; font-weight: 900; line-height: 1; font-family: Impact, 'Arial Black', -apple-system, sans-serif; letter-spacing: 1px; color: #000;">
                         ${queueNum}
@@ -12694,7 +12715,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     <div style="font-size: 52px; font-weight: 900; line-height: 1.05; font-family: Impact, 'Arial Black', -apple-system, sans-serif; letter-spacing: 2px; color: #000;">
                         ${queueNum}
                     </div>
-                    ${d.isMixed ? `
+                    ${(resolveLabelMedType(d) === 'mix') ? `
                     <div style="display: flex; flex-direction: column; align-items: center; line-height: 1;">
                         <span style="font-size: 26px; color: #000; line-height: 1;">★</span>
                         <span style="font-size: 7.5px; font-weight: 900; letter-spacing: 0.8px; color: #000;">MIX</span>
@@ -12703,7 +12724,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             </div>
 
             <div style="position: relative; z-index: 1; border-top: 1.5px dashed #000; margin: 14px 0 12px 0;">
-                ${d.isMixed ? `
+                ${(resolveLabelMedType(d) === 'mix') ? `
                 <svg viewBox="0 0 18 36" width="18" height="36" style="position: absolute; top: -24px; left: 0; pointer-events: none;"><path d="M0,0 A18,18 0 0,1 0,36 Z" fill="#000"/></svg>
                 <svg viewBox="0 0 18 36" width="18" height="36" style="position: absolute; top: -24px; right: 0; pointer-events: none;"><path d="M18,0 A18,18 0 0,0 18,36 Z" fill="#000"/></svg>
                 ` : ''}
@@ -12789,7 +12810,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 <!-- Middle Row: Big Queue Number Centered + MIX Star Beside It -->
                 <div style="position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 16px; padding: 2px 4px; margin: 2px 0;">
                     <div style="display: none;"></div>
-                    ${d.isMixed ? `
+                    ${(resolveLabelMedType(d) === 'mix') ? `
                     <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;">
                         <span style="font-size: 28px; color: #000; line-height: 1;">★</span>
                         <span style="font-size: 7px; font-weight: 900; letter-spacing: 0.8px; color: #000;">MIX</span>
@@ -12806,7 +12827,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     <div style="font-size: 7.5px; font-weight: 900; line-height: 1; letter-spacing: 0.5px; margin-bottom: 2px;">رقم الهوية (NATIONAL ID)</div>
                     <div>${d.idSvg}</div>
                 </div>
-                ${d.isMixed ? `
+                ${(resolveLabelMedType(d) === 'mix') ? `
                     <div style="position: absolute; top: 53%; left: 0; transform: translateY(-50%); width: 17px; height: 34px; background: #000; border-radius: 0 17px 17px 0; z-index: 5; pointer-events: none;"></div>
                     <div style="position: absolute; top: 53%; right: 0; transform: translateY(-50%); width: 17px; height: 34px; background: #000; border-radius: 17px 0 0 17px; z-index: 5; pointer-events: none;"></div>
                 ` : ''}
@@ -13412,7 +13433,10 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             printFrame.style.pointerEvents = 'none';
         }
 
-        const bodyHtml = generateSingleThermalLabelBody(d);
+        const isMixPrint = (resolveLabelMedType(d) === 'mix');
+        const copyCount = isMixPrint ? 2 : 1;
+        const singleBody = generateSingleThermalLabelBody(d);
+        const bodyHtml = Array.from({ length: copyCount }, () => `<div class="label-page">${singleBody}</div>`).join('\n');
         const { dim, scaleRatio, rotDeg, chromeAlignCss, bodyHeight, labelW, labelH } = window.getWasfatyPrintLayout();
 
         const labelHtml = `
@@ -13433,8 +13457,6 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 }
                 html, body {
                     width: ${dim.pageW};
-                    height: ${bodyHeight};
-                    overflow: hidden;
                     margin: 0;
                     padding: 0;
                     background: #fff;
@@ -13442,8 +13464,19 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
                     -webkit-print-color-adjust: exact;
                     print-color-adjust: exact;
+                }
+                .label-page {
+                    width: ${dim.pageW};
+                    height: ${bodyHeight};
                     display: flex;
                     ${chromeAlignCss}
+                    page-break-after: always;
+                    break-after: page;
+                    overflow: hidden;
+                }
+                .label-page:last-child {
+                    page-break-after: auto;
+                    break-after: auto;
                 }
                 .label-body {
                     width: ${labelW};
@@ -13501,7 +13534,10 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             printFrame.style.pointerEvents = 'none';
         }
 
-        const bodyHtml = generateSingleEpsonRollBody(d);
+        const isMixPrint = (resolveLabelMedType(d) === 'mix');
+        const copyCount = isMixPrint ? 2 : 1;
+        const singleRollBody = generateSingleEpsonRollBody(d);
+        const bodyHtml = Array.from({ length: copyCount }, () => singleRollBody).join('\n');
 
         const rollHtml = `
         <!DOCTYPE html>
@@ -13535,7 +13571,13 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     padding: 4mm 3mm 10mm 3mm;
                     box-sizing: border-box;
                     text-align: center;
+                    page-break-after: always;
+                    break-after: page;
                     overflow: hidden;
+                }
+                .epson-roll-ticket:last-child {
+                    page-break-after: auto;
+                    break-after: auto;
                 }
             </style>
         </head>
@@ -13652,7 +13694,10 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             printFrame.style.pointerEvents = 'none';
         }
 
-        const bodyHtml = generateSingleThermalLabelBody(patientData);
+        const isMixPrint = (resolveLabelMedType(patientData) === 'mix');
+        const copyCount = isMixPrint ? 2 : 1;
+        const singleBody = generateSingleThermalLabelBody(patientData);
+        const bodyHtml = Array.from({ length: copyCount }, () => `<div class="label-page">${singleBody}</div>`).join('\n');
         const qNum = patientData.queueNumber || patientData.queueNum || '';
         const { dim, scaleRatio, rotDeg, chromeAlignCss, bodyHeight, labelW, labelH } = window.getWasfatyPrintLayout();
 
@@ -13674,7 +13719,6 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                 }
                 html, body {
                     width: ${dim.pageW};
-                    height: ${bodyHeight};
                     margin: 0;
                     padding: 0;
                     background: #fff;
@@ -13682,9 +13726,19 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
                     -webkit-print-color-adjust: exact;
                     print-color-adjust: exact;
-                    overflow: hidden;
+                }
+                .label-page {
+                    width: ${dim.pageW};
+                    height: ${bodyHeight};
                     display: flex;
                     ${chromeAlignCss}
+                    page-break-after: always;
+                    break-after: page;
+                    overflow: hidden;
+                }
+                .label-page:last-child {
+                    page-break-after: auto;
+                    break-after: auto;
                 }
                 .label-body {
                     width: ${labelW};
@@ -13755,7 +13809,13 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         }
 
         const { dim, scaleRatio, rotDeg, chromeAlignCss, bodyHeight, labelW, labelH } = window.getWasfatyPrintLayout();
-        const labelsHtml = selectedPatients.map(p => `<div class="label-page">${generateSingleThermalLabelBody(p)}</div>`).join('\n');
+        const expandedPages = [];
+        selectedPatients.forEach(p => {
+            const single = `<div class="label-page">${generateSingleThermalLabelBody(p)}</div>`;
+            const copies = (resolveLabelMedType(p) === 'mix') ? 2 : 1;
+            for (let c = 0; c < copies; c++) expandedPages.push(single);
+        });
+        const labelsHtml = expandedPages.join('\n');
 
         const fullDocumentHtml = `
         <!DOCTYPE html>
@@ -13866,7 +13926,13 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             printFrame.style.pointerEvents = 'none';
         }
 
-        const labelsHtml = selectedPatients.map(p => generateSingleEpsonRollBody(p)).join('\n');
+        const expandedRolls = [];
+        selectedPatients.forEach(p => {
+            const single = generateSingleEpsonRollBody(p);
+            const copies = (resolveLabelMedType(p) === 'mix') ? 2 : 1;
+            for (let c = 0; c < copies; c++) expandedRolls.push(single);
+        });
+        const labelsHtml = expandedRolls.join('\n');
 
         const fullDocumentHtml = `
         <!DOCTYPE html>
@@ -16053,7 +16119,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             const finalPatientEntry = {
                 ...dataToSave,
                 id: savedId,
-                realDbId: savedId
+                realDbId: savedId,
+                isMixed: assignedColor === 'purple'
             };
 
             // 5. تحديث المصفوفات المحلية
@@ -16076,8 +16143,8 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             renderDispensingQueue(document.getElementById('queueFilterInput')?.value || '');
             updateStats();
 
-            // إظهار التنبيه مع رقم الانتظار وحالة الثلاجة
-            const fridgeStatus = assignedColor === 'blue' ? '❄️ Fridge' : '📦 Normal';
+            // إظهار التنبيه مع رقم الانتظار وحالة الثلاجة/الميكس
+            const fridgeStatus = assignedColor === 'purple' ? '💜 Mix (2x)' : (assignedColor === 'blue' ? '❄️ Fridge' : '📦 Normal');
             showToast(`✅ #${nextNumber} Added (${fridgeStatus}) 🚀`);
 
             // 🔥 طباعة التيكت الحراري فوراً ومباشرة بدون شاشة معاينة
