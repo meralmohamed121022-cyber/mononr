@@ -5688,20 +5688,36 @@
         return true;
     }
 
-    // تحديث كارت واحد فقط أو إزالته فورياً من الواجهة دون إعادة بناء باقي الكروت
+    // تحديث كارت واحد فقط أو إزالته فورياً من الواجهة دون إعادة بناء باقي الكروت (بما فيها تاب imported و alarm و blocked)
     function patchSinglePatientCardInDOM(patient) {
         const searchInputEl = document.getElementById('searchInput');
         const searchTerm = searchInputEl ? searchInputEl.value.trim() : '';
-        if (searchTerm || currentFilter === 'imported' || currentFilter === 'alarm' || currentFilter === 'blocked') {
-            scheduleDisplayPatients(0);
-            return;
-        }
         const container = document.getElementById('patientsContainer');
         if (!container) return;
+
         const cardEl = container.querySelector(`.patient-card[data-patient-id="${CSS.escape(String(patient.id))}"]`);
-        const matches = doesPatientMatchCurrentFilter(patient);
+        const matches = searchTerm ? true : doesPatientMatchCurrentFilter(patient);
+
         if (cardEl && !matches) {
+            const batchBox = cardEl.closest('.import-batch-container');
             cardEl.remove();
+
+            if (batchBox) {
+                const remainingInBatch = batchBox.querySelectorAll('.patient-card').length;
+                if (remainingInBatch === 0) {
+                    batchBox.remove();
+                } else {
+                    const countBadge = batchBox.querySelector('.import-batch-header .patient-badge');
+                    if (countBadge) countBadge.textContent = `${remainingInBatch} Cards`;
+                }
+            }
+
+            if (currentFilter === 'alarm') {
+                const remainingAlarms = container.querySelectorAll('.patient-card').length;
+                const alarmBadge = container.querySelector('span[style*="background: #0284c7"]');
+                if (alarmBadge) alarmBadge.textContent = `${remainingAlarms} كارت`;
+            }
+
             if (!container.querySelector('.patient-card')) {
                 displayPatients();
             } else {
@@ -5709,16 +5725,19 @@
             }
             return;
         }
+
         if (cardEl && matches) {
             const newCard = createPatientCard(patient, searchTerm);
             cardEl.replaceWith(newCard);
             updateStats();
             return;
         }
+
         if (!cardEl && matches) {
             displayPatients();
             return;
         }
+
         updateStats();
     }
     let pendingImportData = null;
