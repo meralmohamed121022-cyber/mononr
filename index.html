@@ -5675,7 +5675,8 @@
 
         const hasRxNote = p.generalNote && p.generalNote.toUpperCase().includes('NEED NEW RX NO');
         const isDateOverdue = refillTime < todayStart;
-        const isActualNeedRx = isDateOverdue && hasRxNote;
+        const isDueToday = refillTime === todayStart;
+        const isActualNeedRx = hasRxNote && !isDueToday;
 
         if (currentFilter === 'blocked') return isBlockedNationalId(p.nationalId);
         if (currentFilter === 'alarm') return !!(p.sensor_reminder && String(p.sensor_reminder).trim() !== '');
@@ -7953,10 +7954,11 @@
             const refillDate = new Date(p.nextRefillDate);
             const refillTime = new Date(refillDate.getFullYear(), refillDate.getMonth(), refillDate.getDate()).getTime();
 
-            // فحص الشروط الخاصة (التاريخ فات + النوت موجودة)
+            // فحص الشروط الخاصة (وجود النوت في أي كارت غير مستحق اليوم -> ينتقل لتاب Need New RX)
             const hasRxNote = p.generalNote && p.generalNote.toUpperCase().includes('NEED NEW RX NO');
             const isDateOverdue = refillTime < todayStart;
-            const isActualNeedRx = isDateOverdue && hasRxNote; // دي الحالة اللي بتتسحب من الأوفر دو
+            const isDueToday = refillTime === todayStart;
+            const isActualNeedRx = hasRxNote && !isDueToday; // يبقى في Due Today فقط لو موعده اليوم، وغير ذلك ينتقل إلى Need New RX
 
             // 🎯 تنفيذ منطق العزل والفلترة
             if (currentFilter === 'blocked') {
@@ -8937,14 +8939,15 @@
 
             // فحص النوت
             const hasRxNote = p.generalNote && p.generalNote.toUpperCase().includes('NEED NEW RX NO');
-            // فحص هل التاريخ فات (أصغر من بداية النهاردة)
+            // فحص هل التاريخ فات أو هو اليوم
             const isDateOverdue = refillTime < todayStart;
+            const isDueToday = refillTime === todayStart;
 
-            // 🎯 الشرط المعدل: لو التاريخ فات "و" فيه النوت -> يروح لبوكس Need RX
-            if (isDateOverdue && hasRxNote) {
+            // 🎯 لو فيه نوت NEED NEW RX NO ومش مستحق اليوم -> يروح لبوكس Need RX
+            if (hasRxNote && !isDueToday) {
                 needRxCount++;
             } else {
-                // لو الشرطين مع بعض متحققهوش، يكمل في مساره الزمني الطبيعي
+                // لو موعده النهاردة (أو مفهوش النوت)، يكمل في مساره الزمني الطبيعي
                 if (refillTime === todayStart) {
                     todayCount++; // هيفضل هنا حتى لو فيه النوت بس ميعاده النهاردة
                 } else if (refillTime > todayStart && refillTime <= nextWeekEnd) {
