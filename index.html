@@ -9718,11 +9718,13 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                     const refillDate = new Date(p.nextRefillDate);
                     const today = new Date();
                     today.setHours(0, 0, 0, 0);
-                    const isOverdue = refillDate < today;
+                    const refillTime = new Date(refillDate.getFullYear(), refillDate.getMonth(), refillDate.getDate()).getTime();
+                    const isOverdue = refillTime < today.getTime();
+                    const isDueToday = refillTime === today.getTime();
                     const hasRxNote = p.generalNote && p.generalNote.toUpperCase().includes('NEED NEW RX NO');
 
                     let status = 'Active';
-                    if (isOverdue && hasRxNote) status = 'Need New RX';
+                    if (hasRxNote && !isDueToday) status = 'Need New RX';
                     else if (isOverdue) status = 'Overdue';
 
                     existingMap.set(key, { patient: p, rx: rx, status: status });
