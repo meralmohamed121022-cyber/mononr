@@ -5628,6 +5628,99 @@
     let selectedRefillDays = 24;
     let currentFilter = 'today';
     let fuse = null;
+    let _fuseDirty = true;
+    let _lastValidPatientsForFuse = [];
+    window._localPatientUpdates = new Map();
+    window._scheduledDisplayTimer = null;
+
+    function markLocalPatientUpdate(patientId) {
+        if (!patientId) return;
+        window._localPatientUpdates.set(String(patientId), Date.now());
+        if (window._localPatientUpdates.size > 200) {
+            const cutoff = Date.now() - 10000;
+            for (const [k, ts] of window._localPatientUpdates.entries()) {
+                if (ts < cutoff) window._localPatientUpdates.delete(k);
+            }
+        }
+    }
+
+    function isRecentLocalUpdate(patientId, windowMs = 6000) {
+        const ts = window._localPatientUpdates.get(String(patientId));
+        return Boolean(ts && (Date.now() - ts) < windowMs);
+    }
+
+    function scheduleDisplayPatients(delay = 80) {
+        if (window._scheduledDisplayTimer) clearTimeout(window._scheduledDisplayTimer);
+        window._scheduledDisplayTimer = setTimeout(() => {
+            window._scheduledDisplayTimer = null;
+            if (typeof displayPatients === 'function') displayPatients();
+        }, delay);
+    }
+
+    function doesPatientMatchCurrentFilter(p) {
+        if (!p) return false;
+        const notInQueue = p.inQueue !== true;
+        const hasValidPrescriptions = (p.prescriptions && p.prescriptions.length > 0 && p.prescriptions[0].number && p.prescriptions[0].number.trim() !== "");
+        if (!notInQueue) return false;
+        const hasBasicInfo = p.nationalId || p.patientName || p.scannerCode || hasValidPrescriptions;
+        if (!hasBasicInfo) return false;
+
+        if (!p.nextRefillDate) return currentFilter === 'all' || currentFilter === 'imported';
+
+        const now = new Date();
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const nextWeekEnd = todayStart + (7 * 24 * 60 * 60 * 1000);
+        const refillDate = new Date(p.nextRefillDate);
+        const refillTime = new Date(refillDate.getFullYear(), refillDate.getMonth(), refillDate.getDate()).getTime();
+
+        const hasRxNote = p.generalNote && p.generalNote.toUpperCase().includes('NEED NEW RX NO');
+        const isDateOverdue = refillTime < todayStart;
+        const isActualNeedRx = isDateOverdue && hasRxNote;
+
+        if (currentFilter === 'blocked') return isBlockedNationalId(p.nationalId);
+        if (currentFilter === 'alarm') return !!(p.sensor_reminder && String(p.sensor_reminder).trim() !== '');
+        if (currentFilter === 'need_rx') return isActualNeedRx;
+        if (isActualNeedRx) return false;
+        if (currentFilter === 'today') return refillTime === todayStart;
+        if (currentFilter === 'upcoming') return refillTime > todayStart && refillTime <= nextWeekEnd;
+        if (currentFilter === 'overdue') return isDateOverdue;
+        if (currentFilter === 'imported') return p.imported === true;
+        return true;
+    }
+
+    // تحديث كارت واحد فقط أو إزالته فورياً من الواجهة دون إعادة بناء باقي الكروت
+    function patchSinglePatientCardInDOM(patient) {
+        const searchInputEl = document.getElementById('searchInput');
+        const searchTerm = searchInputEl ? searchInputEl.value.trim() : '';
+        if (searchTerm || currentFilter === 'imported' || currentFilter === 'alarm' || currentFilter === 'blocked') {
+            scheduleDisplayPatients(0);
+            return;
+        }
+        const container = document.getElementById('patientsContainer');
+        if (!container) return;
+        const cardEl = container.querySelector(`.patient-card[data-patient-id="${CSS.escape(String(patient.id))}"]`);
+        const matches = doesPatientMatchCurrentFilter(patient);
+        if (cardEl && !matches) {
+            cardEl.remove();
+            if (!container.querySelector('.patient-card')) {
+                displayPatients();
+            } else {
+                updateStats();
+            }
+            return;
+        }
+        if (cardEl && matches) {
+            const newCard = createPatientCard(patient, searchTerm);
+            cardEl.replaceWith(newCard);
+            updateStats();
+            return;
+        }
+        if (!cardEl && matches) {
+            displayPatients();
+            return;
+        }
+        updateStats();
+    }
     let pendingImportData = null;
     let pendingUpdates = null;
 
@@ -6943,9 +7036,35 @@
             // 2. الحفظ في السيرفر
             const savedId = await savePatientToSupabase(patientData);
 
-            // 3. Reload البيانات وتحديث القوائم
-            await loadPatientsFromSupabase();
-            updateStats();
+            // 3. تحديث المريض محلياً فوراً بدون إعادة تحميل قاعدة البيانات بالكامل
+            const savedIdStr = String(savedId);
+            markLocalPatientUpdate(savedIdStr);
+            const nowIso = new Date().toISOString();
+            window.lastPatientsSyncTimestamp = nowIso;
+
+            const existingIdx = patients.findIndex(p => String(p.id) === savedIdStr);
+            const updatedLocalRecord = {
+                ...(existingIdx !== -1 ? patients[existingIdx] : {}),
+                ...patientData,
+                id: savedId,
+                inQueue: Boolean(patientData.inQueue || patientData.inqueue),
+                updatedAt: nowIso
+            };
+
+            if (existingIdx !== -1) {
+                patients[existingIdx] = updatedLocalRecord;
+            } else if (!isHiddenFromPatients(updatedLocalRecord)) {
+                patients.unshift(updatedLocalRecord);
+            }
+
+            if (updatedLocalRecord.inQueue) {
+                const qIdx = dispensingQueue.findIndex(q => String(q.id) === savedIdStr);
+                if (qIdx !== -1) dispensingQueue[qIdx] = updatedLocalRecord;
+                else dispensingQueue.push(updatedLocalRecord);
+            } else {
+                dispensingQueue = dispensingQueue.filter(q => String(q.id) !== savedIdStr);
+            }
+
             displayPatients();
             renderDispensingQueue();
 
@@ -7109,6 +7228,9 @@
                     async (payload) => {
                         console.log('🔄 Change detected:', payload.eventType, payload);
 
+                        const targetId = payload.new?.id || payload.old?.id;
+                        const isLocalEcho = payload.eventType === 'UPDATE' && targetId && isRecentLocalUpdate(targetId);
+
                         // 1. تحديث المصفوفة المحلية فوراً بناءً على نوع التغيير
                         if (payload.eventType === 'UPDATE') {
                             const index = patients.findIndex(p => String(p.id) === String(payload.new.id));
@@ -7155,8 +7277,7 @@
                                                     number: String(pr.prescription_number || ''),
                                                     note: pr.note || ''
                                                 }));
-                                                updateStats();
-                                                displayPatients();
+                                                scheduleDisplayPatients(80);
                                             } else if (attempt < 3) {
                                                 setTimeout(() => fetchInsertedRx(attempt + 1), 350);
                                             }
@@ -7173,17 +7294,19 @@
                         // استبعاد المرضى المخفيين من تاب Patients مع إبقائهم في الطابور
                         patients = patients.filter(p => !isHiddenFromPatients(p));
 
-                        // 2. 🚨 إعادة الرسم الفوري (بدون عمل Load كامل)
-                        // ده اللي هيخلي الكارت يختفي فوراً لو تاريخه اتحدث لموعد غير "اليوم"
-                        updateStats();
-                        displayPatients();
+                        // إذا كان التغيير صدى لتحديث محلي طبقناه بالفعل، لا نعيد رسم كل الكروت حتى لا نعطل النسخ أو التفاعل
+                        if (isLocalEcho) {
+                            return;
+                        }
+
+                        // 2. 🚨 إعادة الرسم المجمّعة (بدون مسح DOM بشكل متكرر)
+                        scheduleDisplayPatients(120);
 
                         // 3. تحديث طابور الصرف (Queue) إذا لزم الأمر
                         if (typeof renderDispensingQueue === 'function') {
-                            // لو التغيير أثر على الطابور، بنعمل تحديث سريع لمصفوفة الطابور
                             const queueFilter = document.getElementById('queueFilterInput')?.value || '';
+                            let queueChanged = false;
 
-                            // تحديث حالة الطابور محلياً
                             if (payload.new && payload.new.in_queue) {
                                 const qIdx = dispensingQueue.findIndex(q => String(q.id) === String(payload.new.id));
                                 if (qIdx !== -1) {
@@ -7194,13 +7317,17 @@
                                         }));
                                     }
                                     dispensingQueue[qIdx] = mapPatientData(payload.new);
+                                } else {
+                                    dispensingQueue.push(mapPatientData(payload.new));
                                 }
-                                else dispensingQueue.push(mapPatientData(payload.new));
+                                queueChanged = true;
                             } else {
+                                const prevLen = dispensingQueue.length;
                                 dispensingQueue = dispensingQueue.filter(q => q.id !== payload.old?.id && q.id !== payload.new?.id);
+                                if (dispensingQueue.length !== prevLen) queueChanged = true;
                             }
 
-                            renderDispensingQueue(queueFilter);
+                            if (queueChanged) renderDispensingQueue(queueFilter);
                         }
 
                         if (typeof showToast === 'function') {
@@ -7288,6 +7415,7 @@
                             if (updatedRecord.updated_at && updatedRecord.updated_at > window.lastPatientsSyncTimestamp) {
                                 window.lastPatientsSyncTimestamp = updatedRecord.updated_at;
                             }
+                            if (isRecentLocalUpdate(updatedRecord.id)) return;
                             const idx = patients.findIndex(p => String(p.id) === String(updatedRecord.id));
                             if (idx !== -1) {
                                 if (updatedRecord.prescriptions === undefined && patients[idx].prescriptions) {
@@ -7316,8 +7444,7 @@
                         });
 
                         if (uiNeedsUpdate) {
-                            updateStats();
-                            displayPatients();
+                            scheduleDisplayPatients(120);
                             if (typeof renderDispensingQueue === 'function') {
                                 const queueFilter = document.getElementById('queueFilterInput')?.value || '';
                                 renderDispensingQueue(queueFilter);
@@ -7869,8 +7996,29 @@
             });
         }
 
-        // 5. تطبيق محرك البحث Fuse + مطابقة مباشرة للهوية والجوال والطابور
+        // 5. تطبيق محرك البحث Fuse (يُبنى فقط عند وجود بحث فعلي لتفادي تجميد الواجهة)
         if (searchTerm) {
+            if (window.Fuse && (_fuseDirty || !fuse)) {
+                const sourceForFuse = (_lastValidPatientsForFuse && _lastValidPatientsForFuse.length > 0)
+                    ? _lastValidPatientsForFuse
+                    : patients.filter(p => p.inQueue !== true && (p.nationalId || p.scannerCode || p.patientName || (p.prescriptions && p.prescriptions.length > 0)));
+                fuse = new Fuse(sourceForFuse, {
+                    keys: [
+                        'scannerCode',
+                        'nationalId',
+                        'phoneNumber',
+                        'generalNote',
+                        'prescriptions.number',
+                        'prescriptions.note'
+                    ],
+                    threshold: 0.1,
+                    distance: 0,
+                    ignoreLocation: true,
+                    useExtendedSearch: true,
+                    findAllMatches: true
+                });
+                _fuseDirty = false;
+            }
             const qLow = searchTerm.toLowerCase();
             const fuseIds = fuse ? new Set(fuse.search(searchTerm).map(r => String(r.item.id))) : new Set();
             filteredPatients = filteredPatients.filter(p => {
@@ -8850,26 +8998,9 @@
             }
         }
 
-        // 3. تحديث محرك البحث (إعدادات صارمة لمنع تداخل الأرقام)
-        if (window.Fuse) {
-            fuse = new Fuse(validPatients, {
-                keys: [
-                    'scannerCode',          // بحث بالكود المسحوب
-                    'nationalId',           // بحث بالهوية
-                    'phoneNumber',          // بحث بالجوال
-                    'generalNote',          // بحث في الكلام المكتوب
-                    'prescriptions.number', // بحث برقم الوصفة
-                    'prescriptions.note'    // بحث في نوت الوصفة
-                ],
-                // threshold: 0.1 تعني دقة عالية جداً (قريب من التطابق التام)
-                threshold: 0.1,
-                // distance: 0 يعني الحروف أو الأرقام لازم تكون في مكانها بالظبط عشان تتحسب
-                distance: 0,
-                ignoreLocation: true,
-                useExtendedSearch: true,
-                findAllMatches: true
-            });
-        }
+        // 3. تأجيل بناء محرك البحث Fuse حتى يحتاج المستخدم للبحث فعلياً (Lazy Rebuild)
+        _lastValidPatientsForFuse = validPatients;
+        _fuseDirty = true;
     }
     // ============================================================
     // 2. دالة فلترة المرضى (الربط مع التوقيت الجديد)
@@ -10271,21 +10402,31 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             if (toast) toast.classList.remove('show');
         }, 3000);
     }
-    // دالة النسخ الهجين (الأكثر سرعة واستقراراً)
+    // دالة النسخ الهجين (الأكثر سرعة واستقراراً بدون تمرير الصفحة أو تجميد)
     function fastCopyText(text) {
-        // محاولة استخدام الطريقة القديمة (Synchronous) لأنها أسرع في الاستجابة اللحظية
         const textArea = document.createElement("textarea");
         textArea.value = text;
-
-        // إخفاء العنصر تماماً عشان ميبوظش الشكل
+        textArea.setAttribute('readonly', '');
+        textArea.style.position = "fixed";
         textArea.style.top = "0";
         textArea.style.left = "0";
-        textArea.style.position = "fixed";
+        textArea.style.width = "1px";
+        textArea.style.height = "1px";
+        textArea.style.padding = "0";
+        textArea.style.border = "none";
+        textArea.style.outline = "none";
+        textArea.style.boxShadow = "none";
+        textArea.style.background = "transparent";
         textArea.style.opacity = "0";
 
         document.body.appendChild(textArea);
-        textArea.focus();
+        try {
+            textArea.focus({ preventScroll: true });
+        } catch (e) {
+            textArea.focus();
+        }
         textArea.select();
+        textArea.setSelectionRange(0, text.length);
 
         let successful = false;
         try {
@@ -10673,21 +10814,25 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const patient = patients.find(p => String(p.id) === pId);
         if (!patient) return;
 
+        const oldPhone = patient.phoneNumber;
+        patient.phoneNumber = normalized;
+        const queueItem = dispensingQueue.find(q => String(q.id) === pId);
+        if (queueItem) queueItem.phoneNumber = normalized;
+        markLocalPatientUpdate(patientId);
+        patchSinglePatientCardInDOM(patient);
+        showToast(normalized ? `✅ تم حفظ الجوال: ${normalized}` : '✅ تم مسح رقم الجوال');
+
         try {
             const { error } = await supabaseClient
                 .from('patients')
-                .update({ phone_number: normalized })
+                .update({ phone_number: normalized, updated_at: new Date().toISOString() })
                 .eq('id', patientId);
             if (error) throw error;
-
-            patient.phoneNumber = normalized;
-            const queueItem = dispensingQueue.find(q => String(q.id) === pId);
-            if (queueItem) queueItem.phoneNumber = normalized;
-
-            displayPatients();
-            showToast(normalized ? `✅ تم حفظ الجوال: ${normalized}` : '✅ تم مسح رقم الجوال');
         } catch (err) {
             console.error('Inline phone save error:', err);
+            patient.phoneNumber = oldPhone;
+            if (queueItem) queueItem.phoneNumber = oldPhone;
+            patchSinglePatientCardInDOM(patient);
             showToast('❌ فشل حفظ رقم الجوال');
         }
     }
@@ -10702,21 +10847,25 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const patient = patients.find(p => String(p.id) === pId);
         if (!patient) return;
 
+        const oldName = patient.patientName;
+        patient.patientName = newName;
+        const queueItem = dispensingQueue.find(q => String(q.id) === pId);
+        if (queueItem) queueItem.patientName = newName;
+        markLocalPatientUpdate(patientId);
+        patchSinglePatientCardInDOM(patient);
+        showToast(newName ? `✅ تم حفظ الاسم: ${newName}` : '✅ تم مسح الاسم');
+
         try {
             const { error } = await supabaseClient
                 .from('patients')
-                .update({ patient_name: newName })
+                .update({ patient_name: newName, updated_at: new Date().toISOString() })
                 .eq('id', patientId);
             if (error) throw error;
-
-            patient.patientName = newName;
-            const queueItem = dispensingQueue.find(q => String(q.id) === pId);
-            if (queueItem) queueItem.patientName = newName;
-
-            displayPatients();
-            showToast(newName ? `✅ تم حفظ الاسم: ${newName}` : '✅ تم مسح الاسم');
         } catch (err) {
             console.error('Inline name save error:', err);
+            patient.patientName = oldName;
+            if (queueItem) queueItem.patientName = oldName;
+            patchSinglePatientCardInDOM(patient);
             showToast('❌ فشل حفظ الاسم');
         }
     }
@@ -10748,18 +10897,22 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         const patient = patients.find(p => String(p.id) === pId);
         if (!patient) return;
 
+        const oldNote = patient.generalNote;
+        patient.generalNote = newNote;
+        markLocalPatientUpdate(patientId);
+        patchSinglePatientCardInDOM(patient);
+        showToast('✅ تم حفظ الملاحظة');
+
         try {
             const { error } = await supabaseClient
                 .from('patients')
-                .update({ general_note: newNote })
+                .update({ general_note: newNote, updated_at: new Date().toISOString() })
                 .eq('id', patientId);
             if (error) throw error;
-
-            patient.generalNote = newNote;
-            displayPatients();
-            showToast('✅ تم حفظ الملاحظة');
         } catch (err) {
             console.error('Inline note save error:', err);
+            patient.generalNote = oldNote;
+            patchSinglePatientCardInDOM(patient);
             showToast('❌ فشل حفظ الملاحظة');
         }
     }
@@ -18560,6 +18713,49 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         }
     }
 
+    function getLiveCardDraftDates(patientId) {
+        const dispInput = document.getElementById(`q-dispense-${patientId}`);
+        const dispDisplay = document.getElementById(`q-dispense-${patientId}-display`);
+        const nextInput = document.getElementById(`q-next-${patientId}`);
+        const nextDisplay = document.getElementById(`q-next-${patientId}-display`);
+
+        let dispVal = dispInput ? dispInput.value : '';
+        if (dispDisplay && dispDisplay.value) {
+            const parsedDisp = typeof parseUserDateInput === 'function' ? parseUserDateInput(dispDisplay.value) : null;
+            if (parsedDisp) dispVal = parsedDisp;
+        }
+
+        let nextVal = nextInput ? nextInput.value : '';
+        if (nextDisplay && nextDisplay.value) {
+            const parsedNext = typeof parseUserDateInput === 'function' ? parseUserDateInput(nextDisplay.value) : null;
+            if (parsedNext) nextVal = parsedNext;
+        }
+
+        return {
+            dispVal: dispVal || '',
+            dispText: dispDisplay ? dispDisplay.value : (dispVal && typeof formatFullDate === 'function' ? formatFullDate(dispVal) : ''),
+            nextVal: nextVal || '',
+            nextText: nextDisplay ? nextDisplay.value : (nextVal && typeof formatFullDate === 'function' ? formatFullDate(nextVal) : '')
+        };
+    }
+
+    function restoreCardDraftDates(patientId, draft) {
+        if (!draft) return;
+        const dispInput = document.getElementById(`q-dispense-${patientId}`);
+        const dispDisplay = document.getElementById(`q-dispense-${patientId}-display`);
+        const nextInput = document.getElementById(`q-next-${patientId}`);
+        const nextDisplay = document.getElementById(`q-next-${patientId}-display`);
+
+        if (dispInput && draft.dispVal) dispInput.value = draft.dispVal;
+        if (dispDisplay && (draft.dispText || draft.dispVal)) {
+            dispDisplay.value = draft.dispText || (typeof formatFullDate === 'function' ? formatFullDate(draft.dispVal) : draft.dispVal);
+        }
+        if (nextInput && draft.nextVal) nextInput.value = draft.nextVal;
+        if (nextDisplay && (draft.nextText || draft.nextVal)) {
+            nextDisplay.value = draft.nextText || (typeof formatFullDate === 'function' ? formatFullDate(draft.nextVal) : draft.nextVal);
+        }
+    }
+
     function openAlarmModal(patientId) {
         const patient = patients.find(p => String(p.id) === String(patientId));
         if (!patient) {
@@ -18567,18 +18763,33 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             return;
         }
 
+        // قراءة التاريخ المكتوب حالياً داخل الكارت حتى لو لم يُضغط على زر الحفظ بعد
+        const draftDates = getLiveCardDraftDates(patientId);
+        const liveNextRefillDate = draftDates.nextVal || '';
+        const hasUnsavedRefillEdit = Boolean(liveNextRefillDate && liveNextRefillDate !== (patient.nextRefillDate || ''));
+        const effectiveRefillDate = liveNextRefillDate || patient.nextRefillDate || '';
+
         const currentVal = patient.sensor_reminder || '';
         let initialDate = '';
         let initialTime = '09:00';
 
-        if (currentVal && currentVal.includes('T')) {
+        if (hasUnsavedRefillEdit) {
+            initialDate = liveNextRefillDate;
+            if (currentVal && currentVal.includes('T')) {
+                initialTime = currentVal.split('T')[1].substring(0, 5);
+            } else {
+                const now = new Date();
+                now.setHours(now.getHours() + 1);
+                initialTime = `${String(now.getHours()).padStart(2, '0')}:00`;
+            }
+        } else if (currentVal && currentVal.includes('T')) {
             const parts = currentVal.split('T');
             initialDate = parts[0];
             initialTime = parts[1].substring(0, 5);
         } else {
             const todayStr = new Date().toISOString().split('T')[0];
-            if (patient.nextRefillDate && patient.nextRefillDate >= todayStr) {
-                initialDate = patient.nextRefillDate;
+            if (effectiveRefillDate && effectiveRefillDate >= todayStr) {
+                initialDate = effectiveRefillDate;
             } else {
                 initialDate = todayStr;
             }
@@ -18588,6 +18799,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         }
 
         window.currentAlarmPatientId = patientId;
+        window._alarmModalDraftDates = draftDates;
 
         const modalContent = `
             <div style="padding: 4px;" dir="auto">
@@ -18629,9 +18841,9 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
                         <button type="button" class="alarm-preset-btn" onclick="setAlarmModalPresetDate('tomorrow')">
                             🌅 غداً
                         </button>
-                        ${patient.nextRefillDate ? `
-                        <button type="button" class="alarm-preset-btn" onclick="setAlarmModalPresetDate('refill', '${patient.nextRefillDate}')" title="تاريخ الصرف القادم للمريض">
-                            🔄 تاريخ الصرف (${formatFullDate(patient.nextRefillDate)})
+                        ${effectiveRefillDate ? `
+                        <button type="button" class="alarm-preset-btn" onclick="setAlarmModalPresetDate('refill', '${effectiveRefillDate}')" title="تاريخ الصرف القادم للمريض">
+                            🔄 تاريخ الصرف (${formatFullDate(effectiveRefillDate)})
                         </button>
                         ` : ''}
                         <button type="button" class="alarm-preset-btn" onclick="setAlarmModalPresetDate('plus7')">
@@ -18853,26 +19065,43 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         }
 
         const isoReminder = `${dateVal}T${timeVal}`;
+        const p = patients.find(pat => String(pat.id) === String(patientId));
+        const draftDates = (window._alarmModalDraftDates && String(window.currentAlarmPatientId) === String(patientId))
+            ? window._alarmModalDraftDates
+            : getLiveCardDraftDates(patientId);
+        const prevReminder = p ? p.sensor_reminder : null;
+        const prevRetry = p ? p.retry_count : 0;
+
+        // تحديث محلي فوري بدون مسح التاريخ غير المحفوظ على الكارت أو باقي الكروت
+        if (p) {
+            p.sensor_reminder = isoReminder;
+            p.retry_count = 0;
+        }
+        markLocalPatientUpdate(patientId);
+        closeModal();
+        if (p) {
+            patchSinglePatientCardInDOM(p);
+            restoreCardDraftDates(patientId, draftDates);
+        }
+        showToast('✅ تم حفظ وضبط موعد المنبه بنجاح 🔔');
 
         try {
+            const updatedAt = new Date().toISOString();
             const { error } = await supabaseClient
                 .from('patients')
-                .update({ sensor_reminder: isoReminder })
+                .update({ sensor_reminder: isoReminder, updated_at: updatedAt })
                 .eq('id', patientId);
 
             if (error) throw error;
-
-            const p = patients.find(pat => String(pat.id) === String(patientId));
-            if (p) {
-                p.sensor_reminder = isoReminder;
-                p.retry_count = 0;
-            }
-
-            closeModal();
-            displayPatients();
-            showToast('✅ تم حفظ وضبط موعد المنبه بنجاح 🔔');
+            window.lastPatientsSyncTimestamp = updatedAt;
         } catch (err) {
             console.error('Save Alarm Error:', err);
+            if (p) {
+                p.sensor_reminder = prevReminder;
+                p.retry_count = prevRetry;
+                patchSinglePatientCardInDOM(p);
+                restoreCardDraftDates(patientId, draftDates);
+            }
             showToast('❌ حدث خطأ أثناء حفظ المنبه');
         }
     }
@@ -18880,6 +19109,9 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     async function deleteReminderFromModal(patientId) {
         if (!confirm('هل أنت متأكد من حذف هذا المنبه؟')) return;
         const p = patients.find(pat => String(pat.id) === String(patientId)) || window._activeAlarmPatient;
+        const draftDates = (window._alarmModalDraftDates && String(window.currentAlarmPatientId) === String(patientId))
+            ? window._alarmModalDraftDates
+            : getLiveCardDraftDates(patientId);
         const wasRingingOrActive = String(window.currentlyRingingId) === String(patientId) || !!(p && p.sensor_reminder);
         window._lastAlarmActionStatus = 'cleared';
         broadcastAlarmAction(patientId, 'delete', null);
@@ -18887,21 +19119,27 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             stopAlarmSound();
         }
         try {
+            const updatedAt = new Date().toISOString();
             const { error } = await supabaseClient
                 .from('patients')
-                .update({ sensor_reminder: null })
+                .update({ sensor_reminder: null, updated_at: updatedAt })
                 .eq('id', patientId);
 
             if (error) throw error;
+            window.lastPatientsSyncTimestamp = updatedAt;
 
             if (p) {
                 p.sensor_reminder = null;
                 p.retry_count = 0;
             }
 
+            markLocalPatientUpdate(patientId);
             closeModal();
             if (wasRingingOrActive && p) showAlarmFollowupToast(p, 'cleared');
-            displayPatients();
+            if (p) {
+                patchSinglePatientCardInDOM(p);
+                restoreCardDraftDates(patientId, draftDates);
+            }
             showToast('🗑️ تم حذف المنبه بنجاح');
         } catch (err) {
             console.error('Delete Alarm Error:', err);
@@ -18926,41 +19164,45 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     async function quickUpdateRefill(patientId, newDate) {
         if (!newDate) return;
 
-        showToast('Syncing changes... 🚀');
+        const pIndex = patients.findIndex(p => String(p.id) === String(patientId));
+        if (pIndex === -1) return;
+
+        const p = patients[pIndex];
+        const prevDate = p.nextRefillDate;
+        const prevImported = p.imported;
+        const prevNote = p.generalNote;
+        const isCurrentlyImported = prevImported;
+        const newNote = isCurrentlyImported ? 'Checked & Verified' : prevNote;
+
+        // تحديث فوري متفائل (Optimistic) بدون انتظار الشبكة أو تجميد الكروت الأخرى
+        p.nextRefillDate = newDate;
+        p.imported = false;
+        p.generalNote = newNote;
+        markLocalPatientUpdate(patientId);
+        patchSinglePatientCardInDOM(p);
+        showToast('✅ Date updated');
 
         try {
-            // 1. تحديد المريض في القائمة المحلية
-            const pIndex = patients.findIndex(p => String(p.id) === String(patientId));
-            if (pIndex === -1) return;
-
-            const isCurrentlyImported = patients[pIndex].imported;
-
-            // 2. تحديث سوبابيز
+            const updatedAt = new Date().toISOString();
             const { error } = await supabaseClient
                 .from('patients')
                 .update({
                     next_refill_date: newDate,
-                    imported: false, // دائماً اجعلها false عند التحديث اليدوي للنقل
-                    general_note: isCurrentlyImported ? 'Checked & Verified' : patients[pIndex].generalNote
+                    imported: false,
+                    general_note: newNote,
+                    updated_at: updatedAt
                 })
                 .eq('id', patientId);
 
             if (error) throw error;
-
-            // 3. تحديث المصفوفة المحلية
-            patients[pIndex].nextRefillDate = newDate;
-            patients[pIndex].imported = false; // يتحول لكارت نشط في كل الأحوال
-
-            // 4. إعادة رسم الواجهة والعدادات
-            updateStats();
-            displayPatients();
-
-            showToast('✅ Date updated & record synced');
-
+            window.lastPatientsSyncTimestamp = updatedAt;
         } catch (err) {
             console.error('Update failed:', err);
-            showToast('❌ Sync Error');
-            loadPatientsFromSupabase(); // لضمان صحة البيانات
+            p.nextRefillDate = prevDate;
+            p.imported = prevImported;
+            p.generalNote = prevNote;
+            patchSinglePatientCardInDOM(p);
+            showToast('❌ Sync Error — Reverted');
         }
     }
     // 1. دالة لحساب التاريخ بناءً على المدة المختار (1, 2, 3 شهر)
@@ -19040,25 +19282,39 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             return;
         }
 
-        showToast('Saving dates... 💾');
+        const p = patients.find(p => String(p.id) === String(patientId));
+        if (!p) return;
+
+        let cleanNote = null;
+        if (p.generalNote && (p.generalNote.toUpperCase().includes('ACTIVE') || p.generalNote.toUpperCase().includes('NEW') || p.generalNote.toUpperCase().includes('PULL') || p.generalNote.toUpperCase().includes('RE-IMPORTED') || p.generalNote.toUpperCase().includes('AUTO-IMPORTED'))) {
+            cleanNote = p.generalNote.split(',').map(s => s.trim()).filter(s => s && !['ACTIVE', 'NEW', 'PULL', 'AUTO-IMPORTED', 'RE-IMPORTED'].includes(s.toUpperCase())).join(', ');
+        }
+
+        const prevDisp = p.dispensingDate;
+        const prevNext = p.nextRefillDate;
+        const prevImported = p.imported;
+        const prevNote = p.generalNote;
+
+        const updatePayload = {
+            dispensing_date: dispDate,
+            next_refill_date: nextDate,
+            imported: false,
+            updated_at: new Date().toISOString()
+        };
+        if (cleanNote !== null) {
+            updatePayload.general_note = cleanNote;
+        }
+
+        // تحديث محلي فوري (Optimistic) وإزالة/تحديث هذا الكارت فقط بدون تجميد أو إعادة رسم باقي الكروت
+        p.dispensingDate = dispDate;
+        p.nextRefillDate = nextDate;
+        p.imported = false;
+        if (cleanNote !== null) p.generalNote = cleanNote;
+        markLocalPatientUpdate(patientId);
+        patchSinglePatientCardInDOM(p);
+        showToast('✅ Updated!');
 
         try {
-            const p = patients.find(p => String(p.id) === String(patientId));
-            let cleanNote = null;
-            if (p && p.generalNote && (p.generalNote.toUpperCase().includes('ACTIVE') || p.generalNote.toUpperCase().includes('NEW') || p.generalNote.toUpperCase().includes('PULL') || p.generalNote.toUpperCase().includes('RE-IMPORTED') || p.generalNote.toUpperCase().includes('AUTO-IMPORTED'))) {
-                cleanNote = p.generalNote.split(',').map(s => s.trim()).filter(s => s && !['ACTIVE', 'NEW', 'PULL', 'AUTO-IMPORTED', 'RE-IMPORTED'].includes(s.toUpperCase())).join(', ');
-            }
-
-            const updatePayload = {
-                dispensing_date: dispDate,
-                next_refill_date: nextDate,
-                imported: false,
-                updated_at: new Date().toISOString()
-            };
-            if (cleanNote !== null) {
-                updatePayload.general_note = cleanNote;
-            }
-
             const { error } = await supabaseClient
                 .from('patients')
                 .update(updatePayload)
@@ -19066,31 +19322,14 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
 
             if (error) throw error;
             window.lastPatientsSyncTimestamp = updatePayload.updated_at;
-
-            // 1. تحديث المصفوفة المحلية فوراً
-            // ملحوظة: لازم نحدث الحقول بنفس الأسماء اللي mapPatientData بيستخدمها
-            if (p) {
-                p.dispensingDate = dispDate;    // تعديل ليتوافق مع displayPatients
-                p.nextRefillDate = nextDate;    // تعديل ليتوافق مع displayPatients
-                p.imported = false;
-                if (cleanNote !== null) p.generalNote = cleanNote;
-            }
-
-            // 2. تحديث العدادات (Stats)
-            updateStats();
-
-            // 3. 🚨 السطر السحري: إعادة تصفية وعرض الكروت
-            // ده اللي هيخلي الكارت "يختفي" فوراً لو تاريخه الجديد مش النهارده وإنت واقف في فلتر Today
-            displayPatients();
-
-            showToast('✅ Updated & Synced Successfully');
-
         } catch (err) {
             console.error('QuickSync Error:', err);
-            showToast('❌ Sync Error');
-
-            // إعادة تحميل البيانات من السيرفر كخطوة احتياطية في حالة الفشل
-            loadPatientsFromSupabase();
+            p.dispensingDate = prevDisp;
+            p.nextRefillDate = prevNext;
+            p.imported = prevImported;
+            p.generalNote = prevNote;
+            patchSinglePatientCardInDOM(p);
+            showToast('❌ Sync Error — Reverted');
         }
     }
 
@@ -19108,26 +19347,28 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
             return;
         }
 
+        const prevNote = patient.generalNote;
         const newNote = currentNote ? `${currentNote}, ${noteText}` : noteText;
 
-        showToast("Updating note... 📝");
+        // تحديث محلي فوري بدون انتظار الشبكة
+        patient.generalNote = newNote;
+        markLocalPatientUpdate(patientId);
+        patchSinglePatientCardInDOM(patient);
+        showToast("Note Added Successfully! 🚀");
 
         try {
-            // 3. التحديث في Supabase
+            const updatedAt = new Date().toISOString();
             const { error } = await supabaseClient
                 .from('patients')
-                .update({ general_note: newNote })
+                .update({ general_note: newNote, updated_at: updatedAt })
                 .eq('id', patientId);
 
             if (error) throw error;
-
-            // 4. التحديث محلياً وإعادة الرسم
-            patient.generalNote = newNote;
-            displayPatients(); // إعادة عرض الكروت لتظهر النوت الجديدة باللون البرتقالي
-            showToast("Note Added Successfully! 🚀");
-
+            window.lastPatientsSyncTimestamp = updatedAt;
         } catch (err) {
             console.error("Failed to add note:", err);
+            patient.generalNote = prevNote;
+            patchSinglePatientCardInDOM(patient);
             showToast("❌ Failed to update note");
         }
     }
@@ -19157,6 +19398,7 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
     async function deleteReminder(patientId) {
         if (!confirm('هل أنت متأكد من إيقاف وحذف هذا المنبه؟')) return;
         const p = patients.find(pat => String(pat.id) === String(patientId)) || window._activeAlarmPatient;
+        const draftDates = getLiveCardDraftDates(patientId);
         const wasRingingOrActive = String(window.currentlyRingingId) === String(patientId) || !!(p && p.sensor_reminder);
         window._lastAlarmActionStatus = 'cleared';
         broadcastAlarmAction(patientId, 'delete', null);
@@ -19166,18 +19408,24 @@ SMART IMPORT SYSTEM (Dr. Mo Edition)
         }
 
         try {
+            const updatedAt = new Date().toISOString();
             await supabaseClient
                 .from('patients')
-                .update({ sensor_reminder: null })
+                .update({ sensor_reminder: null, updated_at: updatedAt })
                 .eq('id', patientId);
+            window.lastPatientsSyncTimestamp = updatedAt;
 
             if (p) {
                 p.sensor_reminder = null;
                 p.retry_count = 0;
             }
 
+            markLocalPatientUpdate(patientId);
             if (wasRingingOrActive && p) showAlarmFollowupToast(p, 'cleared');
-            displayPatients();
+            if (p) {
+                patchSinglePatientCardInDOM(p);
+                restoreCardDraftDates(patientId, draftDates);
+            }
             showToast('🔕 تم إيقاف المنبه وإزالته بنجاح');
         } catch (err) {
             showToast('❌ حدث خطأ أثناء إيقاف المنبه');
